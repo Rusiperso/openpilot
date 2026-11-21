@@ -149,6 +149,9 @@ procs = [
 
   PythonProcess("carrot_server", "selfdrive.carrot.carrot_server", always_run),
 
+  # 재억 요청(2026-11-21): 끝난 구간의 rlog.zst만 재억 NAS로 업로드. /data/nas_rlog_upload.json 없으면 놀고 있음. #문제시 원복
+  PythonProcess("nas_rlog_upload", "selfdrive.carrot.nas_rlog_upload", always_run),
+
   #Xiaoge data broadcaster (conditional on ShareData param)
   PythonProcess("xiaoge_data", "selfdrive.carrot.xiaoge_data", enable_xiaoge_data),
   # c3x lite

@@ -159,7 +159,8 @@ class CarController(CarControllerBase):
     self.steerDeltaDownOrg = self.steerDeltaDown = self.steerDeltaDownLC = self.params.STEER_DELTA_DOWN
 
   def auto_blinker_log(self, msg):
-    # 2026-10-21 깜빡이 켜기 시험 기록 (보내기 시작/멈춤/막힘 이유). 파일이 커지면 기록 중단. 문제시 원복
+    # 2026-11-21 재억 지시: 깜빡이 기록 파일 안 남김(호출부는 그대로 두고 여기서 바로 끝냄). 문제시 원복
+    return
     try:
       # 플릿 매니저 "Error Logs"에서 바로 볼 수 있게 crashes 폴더에 기록(2026-10-22)
       os.makedirs("/data/community/crashes", exist_ok=True)
