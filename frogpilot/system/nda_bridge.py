@@ -106,6 +106,8 @@ def main():
       "nda_dbg": {
         "v": VERSION,
         "link": phone_alive,
+        "v_kph": round(float(sm['carState'].vEgo) * 3.6, 1),
+        "on": bool(sm['controlsState'].enabled),
         "cam": [cam["type"], cam["limit"], cam["dist"], cam["block_type"], cam["block_dist"]] if phone_alive else [],
         "cap_kph": round(camera_speed_cap(cam["limit"], cam["dist"]) * 3.6, 1) if phone_alive and cam["limit"] > 0 and cam["dist"] > 0 else 0,
         "age_s": round(now - last_rx, 1) if last_rx else -1,
