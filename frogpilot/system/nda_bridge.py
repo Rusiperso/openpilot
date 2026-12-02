@@ -16,7 +16,7 @@ import time
 from cereal import messaging
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.frogpilot.controls.lib.nda_camera import NDA_CAMERA_PATH
+from openpilot.frogpilot.controls.lib.nda_camera import NDA_CAMERA_PATH, camera_speed_cap
 
 RX_PORT = 7706
 TX_PORT = 7705
@@ -102,6 +102,14 @@ def main():
       "v_ego_kph": float(sm['carState'].vEgo) * 3.6,
       "sdi_dist": cam["dist"] if phone_alive else 0,
       "tbt_dist": cam["tbt"] if phone_alive else 0,
+      # one-line summary of what this side sees; the phone app writes it into its own log (which goes to the owner's NAS)
+      "nda_dbg": {
+        "v": VERSION,
+        "link": phone_alive,
+        "cam": [cam["type"], cam["limit"], cam["dist"], cam["block_type"], cam["block_dist"]] if phone_alive else [],
+        "cap_kph": round(camera_speed_cap(cam["limit"], cam["dist"]) * 3.6, 1) if phone_alive and cam["limit"] > 0 and cam["dist"] > 0 else 0,
+        "age_s": round(now - last_rx, 1) if last_rx else -1,
+      },
     }
     payload = json.dumps(status).encode("utf-8")
 
