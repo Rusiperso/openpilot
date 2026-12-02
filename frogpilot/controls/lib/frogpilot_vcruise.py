@@ -7,6 +7,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUIS
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.curve_speed_controller import CurveSpeedController
+from openpilot.frogpilot.controls.lib.nda_camera import NdaCameraLimit
 from openpilot.frogpilot.controls.lib.speed_limit_controller import SpeedLimitController
 
 class FrogPilotVCruise:
@@ -15,6 +16,7 @@ class FrogPilotVCruise:
 
     self.csc = CurveSpeedController(self)
     self.slc = SpeedLimitController(self)
+    self.nda_camera = NdaCameraLimit()
 
     self.csc_active = False
     self.csc_controlling_speed = False
@@ -68,6 +70,12 @@ class FrogPilotVCruise:
     targets = [self.csc_target, v_cruise]
     if frogpilot_toggles.speed_limit_controller and self.slc_target > 0:
       targets.append(max(max(self.slc.overridden_speed, self.slc_target + self.slc_offset) - v_ego_diff, frogpilot_variables.CRUISING_SPEED))
+
+    # TmapNda phone app camera data (carrot-style camera slowdown): only ever lowers the target
+    if sm["carControl"].longActive:
+      nda_cap = self.nda_camera.get_cap()
+      if nda_cap is not None:
+        targets.append(max(nda_cap - v_ego_diff, frogpilot_variables.CRUISING_SPEED))
 
     taco_target = v_cruise
     if sm["carControl"].longActive and frogpilot_toggles.taco_tune and not frogpilot_toggles.curve_speed_controller:
