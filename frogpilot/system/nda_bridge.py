@@ -51,6 +51,7 @@ def main():
   phone_ip = None
   last_rx = 0.
   last_discovery = 0.
+  was_alive = False
   cam = {"type": 0, "limit": 0, "dist": 0, "tbt": 0, "block_type": -1, "block_dist": 0}
 
   while True:
@@ -83,6 +84,9 @@ def main():
       }
 
     phone_alive = phone_ip is not None and now - last_rx < PHONE_TIMEOUT_S
+    if phone_alive != was_alive:
+      cloudlog.warning(f"nda_bridge: phone {'connected from ' + str(phone_ip) if phone_alive else 'lost'}, camera={cam}")
+      was_alive = phone_alive
 
     if phone_alive:
       try:
