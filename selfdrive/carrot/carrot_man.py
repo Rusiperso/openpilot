@@ -465,6 +465,8 @@ class CarrotMan:
     self.xState = 0
     self.trafficState = 0
     v_ego_kph = 0
+    steer_deg = 0.0
+    yaw_rate = 0.0
     log_carrot = ""
     v_cruise_kph = 0
     carcruiseSpeed = 0
@@ -475,6 +477,9 @@ class CarrotMan:
       if self.sm.alive['carState']:
         carState = self.sm['carState']
         v_ego_kph = int(carState.vEgoCluster * 3.6 + 0.5)
+        # 핸들각·회전속도(차 CAN) - 폰이 GPS 튐/끊김 때 커브를 따라 위치를 이어가는 데 씀(2026-12-04)
+        steer_deg = float(getattr(carState, 'steeringAngleDeg', 0.0))
+        yaw_rate = float(getattr(carState, 'yawRate', 0.0))
         log_carrot = carState.logCarrot
         v_cruise_kph = carState.vCruise
         carcruiseSpeed = carState.cruiseState.speed * 3.6
@@ -490,6 +495,8 @@ class CarrotMan:
     msg['v_cruise_kph'] = v_cruise_kph
     msg['carcruiseSpeed'] = carcruiseSpeed
     msg['v_ego_kph'] = v_ego_kph
+    msg['steer_deg'] = round(steer_deg, 1)
+    msg['yaw_rate'] = round(yaw_rate, 4)
     msg['tbt_dist'] = self.carrot_serv.xDistToTurn
     msg['sdi_dist'] = self.carrot_serv.xSpdDist
     msg['active'] = self.controls_active
