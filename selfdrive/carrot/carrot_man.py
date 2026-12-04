@@ -213,6 +213,7 @@ class CarrotMan:
 
     self.ip_address = "0.0.0.0"
     self.remote_addr = None
+    self.last_v4_recv = 0.0  # v19.4.96: 마지막으로 v4(7706)로 폰 패킷을 받은 시각. v4가 살아 있으면 v6 경로는 쓰지 않음
 
     self.turn_speed_last = 250
     self.curvatureFilter = MyMovingAverage(20)
@@ -275,6 +276,11 @@ class CarrotMan:
   def broadcast_version_info(self):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    try:
+      sock6 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)  # v19.4.96: IPv6 전용 핫스팟 대응(폰 7715로 송신)
+    except Exception as e:
+      print(f"v6 send socket unavailable: {e}")
+      sock6 = None
     frame = 0
     self.save_toggle_values()
 
@@ -296,7 +302,8 @@ class CarrotMan:
 
         if frame % 20 == 0 or remote_addr is not None:
           try:
-            self.broadcast_ip = self.get_broadcast_address() if remote_addr is None else remote_addr[0]
+            remote_is_v6 = remote_addr is not None and ':' in remote_addr[0]
+            self.broadcast_ip = self.get_broadcast_address() if (remote_addr is None or remote_is_v6) else remote_addr[0]
             if not PC:
               ip_address = socket.gethostbyname(socket.gethostname())
             else:
@@ -307,9 +314,10 @@ class CarrotMan:
             self.params_memory.put_nonblocking("NetworkAddress", self.ip_address)
 
             msg = self.make_send_message()
-            if self.broadcast_ip is not None:
-              dat = msg.encode('utf-8')
+            dat = msg.encode('utf-8')
+            if self.broadcast_ip is not None and not remote_is_v6:
               sock.sendto(dat, (self.broadcast_ip, self.broadcast_port))
+            self._send_v6(sock6, dat, remote_addr)
             #for i in range(1, 255):
             #  ip_tuple = socket.inet_aton(self.broadcast_ip)
             #  new_ip = ip_tuple[:-1] + bytes([i])
@@ -499,6 +507,54 @@ class CarrotMan:
     return buffer
 
 
+  def _send_v6(self, sock6, dat, remote_addr):
+    # v19.4.96: 폰이 IPv4 없이 IPv6만 받는 핫스팟(예: 아이폰)에서도 연결되게 하는 보조 경로.
+    # 폰의 v6 수신 포트 7715로 보낸다. 폰을 아직 모르면 링크로컬 전체 멀티캐스트(ff02::1)로 1초에 1번씩 찾는다.
+    # v4가 최근 3초 안에 살아 있으면 아무것도 안 함(기존 동작 그대로). #문제시 원복: 이 함수와 호출부, v6 스레드 제거
+    try:
+      if sock6 is None or time.time() - self.last_v4_recv < 3.0:
+        return
+      if remote_addr is not None:
+        if ':' in remote_addr[0]:
+          sock6.sendto(dat, (remote_addr[0], 7715, 0, remote_addr[3]))
+      else:
+        sock6.sendto(dat, ('ff02::1', 7715, 0, socket.if_nametoindex('wlan0')))
+    except Exception as e:
+      now = time.time()
+      if now - getattr(self, '_v6_err_t', 0) > 30:
+        self._v6_err_t = now
+        print(f"v6 send error: {e}")
+
+  def carrot_man_thread_v6(self):
+    # v19.4.96: 폰이 보낸 v6 멀티캐스트/유니캐스트(7716)를 받아 v4와 똑같이 처리. v4가 살아 있으면 무시.
+    while True:
+      try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+          sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+          sock.settimeout(10)
+          sock.bind(('::', 7716))
+          print("#########carrot_man_thread_v6: UDP thread started...")
+          while True:
+            try:
+              data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+              ra = self.remote_addr
+              if ra is not None and ':' in ra[0]:
+                self.remote_addr = None
+              continue
+            if time.time() - self.last_v4_recv < 3.0:
+              continue
+            if self.remote_addr is None:
+              print("Connected to (v6): ", addr)
+            self.remote_addr = addr
+            try:
+              self.carrot_serv.update(json.loads(data.decode()))
+            except Exception as e:
+              print(f"carrot_man_thread_v6: json error...: {e}")
+      except Exception as e:
+        print(f"carrot_man_thread_v6 error (retry): {e}")
+        time.sleep(5)
+
   def carrot_man_thread(self):
     while True:
       try:
@@ -514,6 +570,7 @@ class CarrotMan:
               try:
                 data, remote_addr = sock.recvfrom(4096)  # 최대 4096 바이트 수신
                 #print(f"Received data from {self.remote_addr}")
+                self.last_v4_recv = time.time()  # v19.4.96
 
                 if not data:
                   raise ConnectionError("No data received")
@@ -537,7 +594,8 @@ class CarrotMan:
 
               except TimeoutError:
                 #print("Waiting for data (timeout)...")
-                self.remote_addr = None
+                if self.remote_addr is None or ':' not in self.remote_addr[0]:  # v19.4.96: v6로 붙어 있으면 건드리지 않음
+                  self.remote_addr = None
                 time.sleep(1)
 
               except Exception as e:
@@ -1319,6 +1377,7 @@ def main():
 
   print(f"CarrotMan {carrot_man}")
   threading.Thread(target=carrot_man.kisa_app_thread).start()
+  threading.Thread(target=carrot_man.carrot_man_thread_v6, daemon=True).start()  # v19.4.96 IPv6 대응
   threading.Thread(target=carrot_man.carrot_navi_thread).start()
   threading.Thread(target=carrot_man.carrot_navi_http_thread).start()
 
