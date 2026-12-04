@@ -1,6 +1,7 @@
 import os
 import time
 from opendbc.car import Bus, get_safety_config, structs
+from opendbc.car.hyundai import hyundaicanfd
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, CANFD_RADAR_SCC_CAR, \
                                                    CANFD_UNSUPPORTED_LONGITUDINAL_CAR, \
@@ -136,6 +137,11 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+        # 깜빡이 SPAS 출력(킥): 확인된 차종 + 카메라SCC 배선 + 순정 SPAS1(0x165,24바이트)/SPAS2(0x16A,32바이트)가 보일 때만.
+        # 이 깃발이 있어야 콤마 펌웨어가 SPAS/주차ECU 명령을 허용하고 순정 신호 뒤에 붙여 보낸다(보내는 조건은 기존 자동깜빡이 안전장치 그대로).
+        if (str(candidate) in hyundaicanfd.BLINKER_CONTROL_VALUES and CAN.ECAN % 4 == 0 and
+            fingerprint.get(CAN.ECAN, {}).get(0x165) == 24 and fingerprint.get(CAN.ECAN, {}).get(0x16A) == 32):
+          ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_BLINKER_KICK.value
 
     else:
       # Shared configuration for non CAN-FD cars

@@ -83,6 +83,7 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEERING_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  CANFD_BLINKER_KICK = 32768  # SPAS 깜빡이: 순정 신호 바로 뒤에 붙여 보내기(펌웨어가 허용)
 
 
 class HyundaiFlags(IntFlag):
