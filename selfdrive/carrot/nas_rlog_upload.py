@@ -33,7 +33,7 @@ DRIVE_QUIET_SEC = 180.0  # 마지막 구간 파일이 이 시간 동안 안 바�
 MERGE_TMP = "/data/nas_rlog_merge.tmp"  # 합친 파일 임시 저장(/data는 넉넉함, /tmp는 150MB뿐)
 SEG_SPLIT = re.compile(r"^(.+)--(\d+)$")
 INITIAL_DELAY = 60.0
-HOME_SSID = "U+NetC2A3"  # 2026-12-05: 이 이름으로 시작하는 집 와이파이에서만 올림(차에서 폰 핫스팟 데이터 보호). 설정파일 "ssid"로 바꿀 수 있음
+HOME_SSID = ""  # 비어 있으면 아무 와이파이나 가능. 설정파일에 "ssid": "U+NetC2A3" 를 넣으면 그 이름 와이파이에서만 올림
 
 
 def _on_home_wifi() -> bool:
