@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 
 import requests
@@ -32,6 +33,19 @@ DRIVE_QUIET_SEC = 180.0  # 마지막 구간 파일이 이 시간 동안 안 바�
 MERGE_TMP = "/data/nas_rlog_merge.tmp"  # 합친 파일 임시 저장(/data는 넉넉함, /tmp는 150MB뿐)
 SEG_SPLIT = re.compile(r"^(.+)--(\d+)$")
 INITIAL_DELAY = 60.0
+HOME_SSID = "U+NetC2A3"  # 2026-12-05: 이 이름으로 시작하는 집 와이파이에서만 올림(차에서 폰 핫스팟 데이터 보호). 설정파일 "ssid"로 바꿀 수 있음
+
+
+def _on_home_wifi() -> bool:
+  try:
+    with open(CONFIG_PATH) as f:
+      ssid = str(json.load(f).get("ssid", HOME_SSID))
+    if not ssid:
+      return True
+    out = subprocess.run(["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"], capture_output=True, text=True, timeout=10).stdout
+    return any(l.startswith("yes:") and l[4:].startswith(ssid) for l in out.splitlines())
+  except Exception:
+    return False
 
 
 def _load_config():
@@ -184,7 +198,7 @@ def main() -> None:
     wait = POLL_INTERVAL
     try:
       cfg = _load_config()
-      if cfg:
+      if cfg and _on_home_wifi():
         onroad = params.get_bool("IsOnroad")
         todo = _pending(onroad)[:MAX_PER_ROUND]
         clean = (time.time() - last_clean) >= CLEAN_INTERVAL
