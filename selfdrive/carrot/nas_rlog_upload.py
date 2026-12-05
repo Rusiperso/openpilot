@@ -28,6 +28,7 @@ DONE_MARK = "rlog.nas_done"
 RLOG_NAMES = ("rlog.zst",)  # 이어붙이기는 zst끼리만 안전함
 POLL_INTERVAL = 60.0
 FAIL_BACKOFF = 300.0
+MAX_FILE_BYTES = 400 * 1000 * 1000  # 한 파일 최대 크기(이보다 큰 운전은 나눠 올림)
 MAX_PER_ROUND = 1       # 한 번에 운전 1개(여러 구간을 합친 한 파일)
 DRIVE_QUIET_SEC = 180.0  # 마지막 구간 파일이 이 시간 동안 안 바뀌면 운전이 끝난 걸로 봄
 MERGE_TMP = "/data/nas_rlog_merge.tmp"  # 합친 파일 임시 저장(/data는 넉넉함, /tmp는 150MB뿐)
@@ -211,28 +212,40 @@ def main() -> None:
             if clean:
               _cleanup(nas, dongle)
               last_clean = time.time()
-            for route, segs, partial in todo:
-              need = sum(os.path.getsize(r) for _, _, r in segs)
-              if shutil.disk_usage(os.path.dirname(MERGE_TMP)).free < need + (2 << 30):
-                print(f"[nas_rlog_upload] skip {route}: not enough free space to merge", flush=True)
-                continue
-              try:
-                size = _merge(segs, MERGE_TMP)
-                # 2026-12-05: NAS에는 날짜 폴더/시작-끝 시각.zst 로 저장(운전 번호 대신 보기 쉬운 이름)
-                t0 = os.path.getmtime(segs[0][2]) - 60 if segs[0][0] == 0 else os.path.getmtime(segs[0][2])
-                t1 = os.path.getmtime(segs[-1][2])
-                name = f"{time.strftime('%H시%M분', time.localtime(t0))}-{time.strftime('%H시%M분', time.localtime(t1))}"
-                name += (f"_일부{segs[0][0]}-{segs[-1][0]}" if partial else "") + ".zst"
-                day = time.strftime("%Y-%m-%d", time.localtime(t0))
-                nas.upload(f"{nas.base}/{day}", name, MERGE_TMP)
-              finally:
+            for route, allsegs, partial in todo:
+              # 2026-12-05: NAS가 700MB쯤 되는 한 번 업로드를 끊어서(시험 확인) 400MB 넘는 운전은 시간순으로 나눠 올림
+              groups, cur, cur_sz = [], [], 0
+              for sg in allsegs:
+                sz = os.path.getsize(sg[2])
+                if cur and cur_sz + sz > MAX_FILE_BYTES:
+                  groups.append(cur)
+                  cur, cur_sz = [], 0
+                cur.append(sg)
+                cur_sz += sz
+              if cur:
+                groups.append(cur)
+              for segs in groups:
+                need = sum(os.path.getsize(r) for _, _, r in segs)
+                if shutil.disk_usage(os.path.dirname(MERGE_TMP)).free < need + (2 << 30):
+                  print(f"[nas_rlog_upload] skip {route}: not enough free space to merge", flush=True)
+                  break
                 try:
-                  os.remove(MERGE_TMP)
-                except OSError:
-                  pass
-              for _, p, _ in segs:
-                open(os.path.join(p, DONE_MARK), "w").close()
-              print(f"[nas_rlog_upload] uploaded {route}: {len(segs)} segments, {size / 1e6:.0f} MB as {name}", flush=True)
+                  size = _merge(segs, MERGE_TMP)
+                  # NAS에는 날짜 폴더/시작-끝 시각.zst 로 저장(운전 번호 대신 보기 쉬운 이름)
+                  t0 = os.path.getmtime(segs[0][2]) - 60
+                  t1 = os.path.getmtime(segs[-1][2])
+                  name = f"{time.strftime('%H시%M분', time.localtime(t0))}-{time.strftime('%H시%M분', time.localtime(t1))}"
+                  name += (f"_일부{segs[0][0]}-{segs[-1][0]}" if partial else "") + ".zst"
+                  day = time.strftime("%Y-%m-%d", time.localtime(t0))
+                  nas.upload(f"{nas.base}/{day}", name, MERGE_TMP)
+                finally:
+                  try:
+                    os.remove(MERGE_TMP)
+                  except OSError:
+                    pass
+                for _, p, _ in segs:
+                  open(os.path.join(p, DONE_MARK), "w").close()
+                print(f"[nas_rlog_upload] uploaded {route}: {len(segs)} segments, {size / 1e6:.0f} MB as {name}", flush=True)
           finally:
             nas.logout()
     except Exception as exc:
