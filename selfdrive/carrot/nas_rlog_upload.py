@@ -236,7 +236,7 @@ def main() -> None:
           finally:
             nas.logout()
     except Exception as exc:
-      print(f"[nas_rlog_upload] error: {exc}", flush=True)
+      print(f"[nas_rlog_upload] error: {exc!r}", flush=True)
       wait = FAIL_BACKOFF
     time.sleep(wait)
 
