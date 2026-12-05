@@ -146,12 +146,12 @@ class _Nas:
 
 KEEP_DAYS = 7           # NAS에서 이 일수보다 오래된 날짜의 구간 폴더 삭제(금~일 여행 후 목요일까지 볼 수 있게 7일)
 CLEAN_INTERVAL = 3600.0
-SEG_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})--")
+SEG_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:--|$)")
 
 
 def _cleanup(nas: "_Nas", dongle: str) -> None:
   """dir/<DongleId> 안에서 구간 폴더 이름의 날짜가 KEEP_DAYS보다 오래된 것만 삭제(다른 이름은 건드리지 않음)."""
-  folder = f"{nas.base}/{dongle}"
+  folder = nas.base  # 2026-12-05: 날짜 폴더가 base 바로 아래에 있음
   r = nas.s.post(nas.url, data={"api": "SYNO.FileStation.List", "version": "2", "method": "list",
                                 "folder_path": folder, "additional": '["time"]', "_sid": nas.sid}, timeout=(10, 30)).json()
   if not r.get("success"):
@@ -204,8 +204,13 @@ def main() -> None:
                 continue
               try:
                 size = _merge(segs, MERGE_TMP)
-                name = "rlog.zst" if not partial else f"rlog_{segs[0][0]}-{segs[-1][0]}.zst"
-                nas.upload(f"{nas.base}/{dongle}/{route}", name, MERGE_TMP)
+                # 2026-12-05: NAS에는 날짜 폴더/시작-끝 시각.zst 로 저장(운전 번호 대신 보기 쉬운 이름)
+                t0 = os.path.getmtime(segs[0][2]) - 60 if segs[0][0] == 0 else os.path.getmtime(segs[0][2])
+                t1 = os.path.getmtime(segs[-1][2])
+                name = f"{time.strftime('%H-%M', time.localtime(t0))}_{time.strftime('%H-%M', time.localtime(t1))}"
+                name += (f"_일부{segs[0][0]}-{segs[-1][0]}" if partial else "") + ".zst"
+                day = time.strftime("%Y-%m-%d", time.localtime(t0))
+                nas.upload(f"{nas.base}/{day}", name, MERGE_TMP)
               finally:
                 try:
                   os.remove(MERGE_TMP)
