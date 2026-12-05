@@ -6,12 +6,15 @@
 설정 파일 /data/nas_rlog_upload.json (없으면 아무것도 안 하고 놀고 있음):
   {"host": "g4nas.my", "user": "...", "pass": "...", "dir": "/tndalogs/comma"}
 NAS에는 dir/<DongleId>/<구간폴더이름>/rlog.zst 로 저장(콤마 안 폴더 모양과 같게).
+2026-12-05 재억 요청: 1분짜리 구간을 따로 올리지 않고, 운전이 끝나면 그 운전의 구간들을 이어붙여
+한 파일(dir/<DongleId>/<운전이름>/rlog.zst)로 올림. (zst 파일은 이어붙여도 그대로 읽힘 - 콤마에서 확인) 문제시 원복
 올린 구간은 콤마 안 구간 폴더에 rlog.nas_done 표식을 남겨 다시 안 올림.
 콤마 안 파일은 지우지 않음(공간 부족하면 기존 deleter가 알아서 오래된 것부터 지움).
 """
 import json
 import os
 import re
+import shutil
 import time
 
 import requests
@@ -21,10 +24,13 @@ from openpilot.system.hardware.hw import Paths
 
 CONFIG_PATH = "/data/nas_rlog_upload.json"
 DONE_MARK = "rlog.nas_done"
-RLOG_NAMES = ("rlog.zst", "rlog.bz2", "rlog")
+RLOG_NAMES = ("rlog.zst",)  # 이어붙이기는 zst끼리만 안전함
 POLL_INTERVAL = 60.0
 FAIL_BACKOFF = 300.0
-MAX_PER_ROUND = 30
+MAX_PER_ROUND = 1       # 한 번에 운전 1개(여러 구간을 합친 한 파일)
+DRIVE_QUIET_SEC = 180.0  # 마지막 구간 파일이 이 시간 동안 안 바뀌면 운전이 끝난 걸로 봄
+MERGE_TMP = "/data/nas_rlog_merge.tmp"  # 합친 파일 임시 저장(/data는 넉넉함, /tmp는 150MB뿐)
+SEG_SPLIT = re.compile(r"^(.+)--(\d+)$")
 INITIAL_DELAY = 60.0
 
 
@@ -42,29 +48,70 @@ def _load_config():
     return None
 
 
-def _pending(onroad: bool) -> list[tuple[str, str]]:
-  """올릴 (구간폴더이름, rlog 경로) 목록. 기록 중인 가장 최근 폴더와 .lock 있는 폴더는 건너뜀."""
+def _pending(onroad: bool) -> list[tuple[str, list[tuple[int, str, str]], bool]]:
+  """올릴 운전 목록: (운전이름, [(구간번호, 구간폴더경로, rlog경로)...], 일부만여부).
+  지금 달리는 운전, .lock 있는 운전, 마지막 구간이 방금까지 바뀌던 운전은 건너뜀."""
   root = Paths.log_root()
   try:
-    dirs = sorted((d for d in os.listdir(root) if "--" in d and os.path.isdir(os.path.join(root, d))),
-                  key=lambda d: os.path.getctime(os.path.join(root, d)))
+    names = os.listdir(root)
   except OSError:
     return []
-  if onroad and dirs:
-    dirs = dirs[:-1]  # 지금 기록 중인 구간은 제외
-  out = []
-  for d in dirs:
+  routes: dict[str, list[tuple[int, str]]] = {}
+  for d in names:
+    m = SEG_SPLIT.match(d)
     p = os.path.join(root, d)
+    if m and os.path.isdir(p):
+      routes.setdefault(m.group(1), []).append((int(m.group(2)), p))
+  if not routes:
+    return []
+
+  def newest(r: str) -> float:
     try:
-      names = os.listdir(p)
+      return max(os.path.getctime(p) for _, p in routes[r])
+    except OSError:
+      return 0.0
+
+  order = sorted(routes, key=newest)
+  if onroad:
+    order = order[:-1]  # 지금 달리는 운전은 제외
+  now = time.time()
+  out = []
+  for r in order:
+    segs = sorted(routes[r])
+    todo = []
+    busy = False
+    for n, p in segs:
+      try:
+        files = os.listdir(p)
+      except OSError:
+        continue
+      if any(f.endswith(".lock") for f in files):
+        busy = True
+        break
+      if DONE_MARK in files:
+        continue
+      rlog = next((os.path.join(p, f) for f in RLOG_NAMES if f in files), None)
+      if rlog:
+        todo.append((n, p, rlog))
+    if busy or not todo:
+      continue
+    try:
+      last_change = max(os.path.getmtime(rlog) for _, _, rlog in todo)
     except OSError:
       continue
-    if DONE_MARK in names or any(n.endswith(".lock") for n in names):
+    if now - last_change < DRIVE_QUIET_SEC:
       continue
-    rlog = next((os.path.join(p, n) for n in RLOG_NAMES if n in names), None)
-    if rlog:
-      out.append((d, rlog))
+    out.append((r, todo, len(todo) != len(segs)))
   return out
+
+
+def _merge(todo: list[tuple[int, str, str]], tmp: str) -> int:
+  """구간 rlog.zst들을 번호 순서로 이어붙여 tmp에 저장하고 크기를 돌려줌."""
+  with open(tmp, "wb") as out:
+    for _, _, rlog in todo:
+      with open(rlog, "rb") as f:
+        shutil.copyfileobj(f, out, 1 << 20)
+  return os.path.getsize(tmp)
 
 
 class _Nas:
@@ -92,7 +139,7 @@ class _Nas:
     with open(path, "rb") as f:
       r = self.s.post(self.url, params={"api": "SYNO.FileStation.Upload", "version": "2", "method": "upload", "_sid": self.sid},
                       data={"path": remote_dir, "create_parents": "true", "overwrite": "true"},
-                      files={"file": (filename, f, "application/octet-stream")}, timeout=(10, 180)).json()
+                      files={"file": (filename, f, "application/octet-stream")}, timeout=(10, 3600)).json()
     if not r.get("success"):
       raise RuntimeError(f"NAS 업로드 실패 code={r.get('error', {}).get('code')}")
 
@@ -106,12 +153,22 @@ def _cleanup(nas: "_Nas", dongle: str) -> None:
   """dir/<DongleId> 안에서 구간 폴더 이름의 날짜가 KEEP_DAYS보다 오래된 것만 삭제(다른 이름은 건드리지 않음)."""
   folder = f"{nas.base}/{dongle}"
   r = nas.s.post(nas.url, data={"api": "SYNO.FileStation.List", "version": "2", "method": "list",
-                                "folder_path": folder, "_sid": nas.sid}, timeout=(10, 30)).json()
+                                "folder_path": folder, "additional": '["time"]', "_sid": nas.sid}, timeout=(10, 30)).json()
   if not r.get("success"):
     return
-  limit = time.strftime("%Y-%m-%d", time.localtime(time.time() - KEEP_DAYS * 86400))
-  old = [f"{folder}/{f['name']}" for f in r["data"].get("files", [])
-         if (m := SEG_RE.match(f.get("name", ""))) and m.group(1) <= limit]  # 월요일에 지난주 월요일(7일 전) 분이 지워짐 → 항상 최근 7일(오늘 포함)만 남음
+  now = time.time()
+  limit = time.strftime("%Y-%m-%d", time.localtime(now - KEEP_DAYS * 86400))
+  old = []
+  for f in r["data"].get("files", []):
+    name = f.get("name", "")
+    if (m := SEG_RE.match(name)):
+      if m.group(1) <= limit:  # 월요일에 지난주 월요일(7일 전) 분이 지워짐 → 항상 최근 7일(오늘 포함)만 남음
+        old.append(f"{folder}/{name}")
+    elif "--" in name:
+      # 2026-12-05: 구간 폴더 이름이 번호(00000391--해시--7)라 날짜가 없음 → NAS가 알려주는 폴더 수정 시각으로 7일 판단. #문제시 원복
+      mtime = (f.get("additional") or {}).get("time", {}).get("mtime", 0)
+      if 0 < mtime < now - KEEP_DAYS * 86400:
+        old.append(f"{folder}/{name}")
   for i in range(0, len(old), 50):
     nas.s.post(nas.url, data={"api": "SYNO.FileStation.Delete", "version": "1", "method": "delete",
                               "path": ",".join(old[i:i + 50]), "_sid": nas.sid}, timeout=(10, 60))
@@ -140,10 +197,23 @@ def main() -> None:
             if clean:
               _cleanup(nas, dongle)
               last_clean = time.time()
-            for seg, rlog in todo:
-              nas.upload(f"{nas.base}/{dongle}/{seg}", os.path.basename(rlog), rlog)
-              open(os.path.join(os.path.dirname(rlog), DONE_MARK), "w").close()
-              print(f"[nas_rlog_upload] uploaded {seg}", flush=True)
+            for route, segs, partial in todo:
+              need = sum(os.path.getsize(r) for _, _, r in segs)
+              if shutil.disk_usage(os.path.dirname(MERGE_TMP)).free < need + (2 << 30):
+                print(f"[nas_rlog_upload] skip {route}: not enough free space to merge", flush=True)
+                continue
+              try:
+                size = _merge(segs, MERGE_TMP)
+                name = "rlog.zst" if not partial else f"rlog_{segs[0][0]}-{segs[-1][0]}.zst"
+                nas.upload(f"{nas.base}/{dongle}/{route}", name, MERGE_TMP)
+              finally:
+                try:
+                  os.remove(MERGE_TMP)
+                except OSError:
+                  pass
+              for _, p, _ in segs:
+                open(os.path.join(p, DONE_MARK), "w").close()
+              print(f"[nas_rlog_upload] uploaded {route}: {len(segs)} segments, {size / 1e6:.0f} MB as {name}", flush=True)
           finally:
             nas.logout()
     except Exception as exc:
