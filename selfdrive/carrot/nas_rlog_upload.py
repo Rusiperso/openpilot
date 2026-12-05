@@ -207,7 +207,7 @@ def main() -> None:
                 # 2026-12-05: NAS에는 날짜 폴더/시작-끝 시각.zst 로 저장(운전 번호 대신 보기 쉬운 이름)
                 t0 = os.path.getmtime(segs[0][2]) - 60 if segs[0][0] == 0 else os.path.getmtime(segs[0][2])
                 t1 = os.path.getmtime(segs[-1][2])
-                name = f"{time.strftime('%H-%M', time.localtime(t0))}_{time.strftime('%H-%M', time.localtime(t1))}"
+                name = f"{time.strftime('%H시%M분', time.localtime(t0))}-{time.strftime('%H시%M분', time.localtime(t1))}"
                 name += (f"_일부{segs[0][0]}-{segs[-1][0]}" if partial else "") + ".zst"
                 day = time.strftime("%Y-%m-%d", time.localtime(t0))
                 nas.upload(f"{nas.base}/{day}", name, MERGE_TMP)
