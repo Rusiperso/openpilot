@@ -115,6 +115,9 @@ class CarrotServ:
     self.szNearDirName = ""
     self.szFarDirName = ""
     self.nTBTNextRoadWidth = 0
+    self.laneN = 0          # 2026-12-14 앱이 보낸 차선 개수/추천 차선(기록용, 동작엔 아직 안 씀)
+    self.laneRec = ""
+    self.lane_log_last = None
 
     self.nTBTDistNext = 0
     self.nTBTTurnTypeNext = -1
@@ -200,6 +203,7 @@ class CarrotServ:
 
 
     self.atc_paused = False
+    self.atc_paused_info = None
     self.atc_activate_count = 0
     self.gas_override_speed = 0
     self.gas_pressed_state = False
@@ -782,6 +786,18 @@ class CarrotServ:
 
     return new_lat, new_lon
 
+  def lane_log(self, msg):
+    # 2026-12-14 차선 정보 기록(기록 전용): 안내가 바뀔 때만 한 줄, 200KB 넘으면 중단. 다음 주행 분석용. 문제시 삭제
+    try:
+      os.makedirs("/data/community/crashes", exist_ok=True)
+      path = "/data/community/crashes/lane_info.log"
+      if os.path.exists(path) and os.path.getsize(path) > 200_000:
+        return
+      with open(path, "a") as f:
+        f.write("%s %s\n" % (datetime.now().strftime("%m-%d %H:%M:%S"), msg))
+    except Exception:
+      pass
+
   def update_auto_turn(self, v_ego_kph, sm, x_turn_info, x_dist_to_turn, check_steer=False):
     turn_speed = self.autoTurnControlSpeedTurn
     fork_speed = self.nRoadLimitSpeed
@@ -836,18 +852,29 @@ class CarrotServ:
 
     if check_steer:
       if 0 <= x_dist_to_turn < atc_start_dist and atc_type in ["fork left", "fork right"]:
+        # 2026-12-14 취소 상태는 취소한 그 안내(방향)에만 적용: 오른쪽 램프를 취소한 뒤 왼쪽 램프 안내가 오면 취소를 풀어 새로 따라감 (양양JC 12/13). 문제시 원복
+        if self.atc_paused and self.atc_paused_info != x_turn_info:
+          self.atc_paused = False
         if not self.atc_paused:
           steering_pressed = sm["carState"].steeringPressed
           steering_torque = sm["carState"].steeringTorque
           if steering_pressed and steering_torque < 0 and atc_type in ["fork left", "atc left"]:
             self.atc_paused = True
+            self.atc_paused_info = x_turn_info
           elif steering_pressed and steering_torque > 0 and atc_type in ["fork right", "atc right"]:
             self.atc_paused = True
+            self.atc_paused_info = x_turn_info
       else:
         self.atc_paused = False
 
       if self.atc_paused:
         atc_type += " canceled"
+
+      key = (atc_type, x_turn_info, self.laneN, self.laneRec)
+      if key != self.lane_log_last and x_dist_to_turn < 1000:
+        self.lane_log_last = key
+        self.lane_log("atc=%s 회전코드=%s 거리=%s 차선수=%s 추천=%s 속도=%.0f 안내=%s" % (
+          atc_type, x_turn_info, x_dist_to_turn, self.laneN, self.laneRec, v_ego_kph, self.szTBTMainText))
 
     atc_desired = 250
     if atc_speed > 0 and x_dist_to_turn > 0:
@@ -1388,6 +1415,8 @@ class CarrotServ:
       self.szFarDirName = _s(json.get("szFarDirName"))
 
       self.nTBTNextRoadWidth = int(json.get("nTBTNextRoadWidth", 0))
+      self.laneN = int(json.get("laneN", 0))
+      self.laneRec = _s(json.get("laneRec"))
       self.nTBTDistNext = int(json.get("nTBTDistNext", 0))
       self.nTBTTurnTypeNext = int(json.get("nTBTTurnTypeNext", -1))
       self.szTBTMainTextNext = json.get("szTBTMainText", "")
