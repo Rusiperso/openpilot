@@ -2163,6 +2163,22 @@
     },
     {
       "group": "감속제어",
+      "name": "AutoRoadSpeedLimitPercent",
+      "title": "도로제한속도맞춤 비율(0)%",
+      "descr": "도로제한속도 x (1+비율). 60도로 +10% = 66, 100도로 +10% = 110, -20% = 80\n 0: 사용안함(위 설정값만큼 더하는 방식)\n 위 '도로제한속도맞춤'이 -1이면 이 값도 적용되지 않음",
+      "egroup": "SPEED",
+      "etitle": "RoadSpeedLimitPercent(0)%",
+      "edescr": "RoadLimitSpeed x (1+Percent). 0: use the offset above. Not applied when RoadSpeedLimitOffset is -1",
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "unit": 5,
+      "cgroup": "速度控制",
+      "ctitle": "道路限速比例 (0)%",
+      "cdescr": "道路限速 x (1+比例), 0: 使用偏移值. 偏移为 -1 时不适用"
+    },
+    {
+      "group": "감속제어",
       "name": "AutoNaviSpeedBumpTime",
       "title": "사고방지턱 감속완료시간시점(1s)",
       "descr": "",

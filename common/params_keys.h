@@ -200,6 +200,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AutoNaviSpeedCtrlEnd", {PERSISTENT, INT, "10"}},
     {"AutoNaviSpeedCtrlMode", {PERSISTENT, INT, "3"}},
     {"AutoRoadSpeedLimitOffset", {PERSISTENT, INT, "5"}},
+    {"AutoRoadSpeedLimitPercent", {PERSISTENT, INT, "0"}},
     {"AutoNaviSpeedBumpTime", {PERSISTENT, INT, "7"}},
     {"AutoNaviSpeedBumpSpeed", {PERSISTENT, INT, "25"}},
     {"AutoNaviSpeedDecelRate", {PERSISTENT, INT, "100"}},

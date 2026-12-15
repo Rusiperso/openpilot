@@ -267,6 +267,7 @@ class VCruiseCarrot:
       self._cancel_button_mode = self.params.get_int("CancelButtonMode")
       self._lfa_button_mode = self.params.get_int("LfaButtonMode")
       self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
+      self.autoRoadSpeedLimitPercent = self.params.get_int("AutoRoadSpeedLimitPercent")  # 2026-12-16 비율 맞춤. 0이면 기존 더하기 방식. 문제시 원복
       self.autoNaviSpeedSafetyFactor = self.params.get_float("AutoNaviSpeedSafetyFactor") * 0.01
       self.cruiseOnDist = self.params.get_float("CruiseOnDist") * 0.01
       cruiseSpeed1 = self.params.get_float("CruiseSpeed1") * unit_factor
@@ -278,8 +279,14 @@ class VCruiseCarrot:
         if self.autoRoadSpeedLimitOffset < 0:
           cruiseSpeed1 = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor
         else:
-          cruiseSpeed1 = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+          cruiseSpeed1 = self._road_limit_follow_speed()
       self._cruise_speed_table = [cruiseSpeed1, cruiseSpeed2, cruiseSpeed3, cruiseSpeed4, cruiseSpeed5]
+
+  def _road_limit_follow_speed(self):
+    # 2026-12-16 도로제한속도맞춤: 비율이 0이 아니면 규정속도 x (1+비율), 0이면 기존처럼 규정속도 + 더하기값. 문제시 원복
+    if self.autoRoadSpeedLimitPercent != 0:
+      return int(self.nRoadLimitSpeed * (1 + self.autoRoadSpeedLimitPercent * 0.01) + 0.5)
+    return self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
 
   def update_v_cruise(self, CS, sm, is_metric):
     self._add_log("")
@@ -640,8 +647,8 @@ class VCruiseCarrot:
     if road_limit_kph < 1.0:
       return v_cruise_kph
 
-    if self.autoRoadSpeedLimitOffset > 0:
-      self._v_cruise_kph_at_brake = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+    if self.autoRoadSpeedLimitOffset > 0 or (self.autoRoadSpeedLimitOffset >= 0 and self.autoRoadSpeedLimitPercent != 0):
+      self._v_cruise_kph_at_brake = self._road_limit_follow_speed()
 
     if not self._pause_auto_speed_up and self.v_lead_kph + 5 > v_cruise_kph and v_cruise_kph < road_limit_kph and self.d_rel < 60:
       v_cruise_kph = min(v_cruise_kph + 5, road_limit_kph)
@@ -649,7 +656,7 @@ class VCruiseCarrot:
       if self.autoRoadSpeedLimitOffset < 0:
         v_cruise_kph = self.nRoadLimitSpeed * self.autoNaviSpeedSafetyFactor
       else:
-        v_cruise_kph = self.nRoadLimitSpeed + self.autoRoadSpeedLimitOffset
+        v_cruise_kph = self._road_limit_follow_speed()
     elif self.nRoadLimitSpeed < self.nRoadLimitSpeed_last and self.autoRoadSpeedAdjust > 0:
       new_road_limit_kph = self.nRoadLimitSpeed * self.autoRoadSpeedAdjust + v_cruise_kph * (1 - self.autoRoadSpeedAdjust)
       self._add_log(f"AutoSpeed change {v_cruise_kph} -> {new_road_limit_kph:.1f}")

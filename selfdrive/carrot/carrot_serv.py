@@ -236,6 +236,7 @@ class CarrotServ:
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
     self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
+    self.autoRoadSpeedLimitPercent = self.params.get_int("AutoRoadSpeedLimitPercent")  # 2026-12-16 비율 맞춤(-50~50, 5단위). 0이면 기존 더하기 방식. 문제시 원복
 
     # 读取语言设置：优先使用 LanguageSetting，与 UI 保持一致；回退读取可能存在的 "lang"
     try:
@@ -986,10 +987,14 @@ class CarrotServ:
     limit_speed = 200
     if self.autoRoadSpeedLimitOffset >= 0 and self.active_carrot>=2:
       if self.nRoadLimitSpeed >= 30:
-        road_speed_limit_offset = self.autoRoadSpeedLimitOffset
-        if not self.is_metric:
-          road_speed_limit_offset *= CV.KPH_TO_MPH
-        limit_speed = self.nRoadLimitSpeed + road_speed_limit_offset
+        if self.autoRoadSpeedLimitPercent != 0:
+          # 2026-12-16 비율 맞춤: 60도로 +10% = 66, 100도로 +10% = 110. 문제시 원복: 이 if/else 를 아래 else 줄만 남기기
+          limit_speed = int(self.nRoadLimitSpeed * (1 + self.autoRoadSpeedLimitPercent * 0.01) + 0.5)
+        else:
+          road_speed_limit_offset = self.autoRoadSpeedLimitOffset
+          if not self.is_metric:
+            road_speed_limit_offset *= CV.KPH_TO_MPH
+          limit_speed = self.nRoadLimitSpeed + road_speed_limit_offset
 
     # 문제시 원복 (재억 질문 2026-08-30) - limit_speed(도로 규정속도)가 80->60처럼
     # 확 낮아질 때 즉시 그대로 반영되던 걸, 초당 ROAD_LIMIT_SPEED_MAX_DECEL_RATE
