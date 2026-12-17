@@ -1,8 +1,10 @@
+import time
 from cereal import log
 from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
 import numpy as np
 from openpilot.common.params import Params
+from openpilot.selfdrive.carrot.overtake_boost import write_boost, clear_boost
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
@@ -23,11 +25,13 @@ SYS_LC_WAIT_MAX_SEC = 10.0
 OT_SLOW_RATIO = 0.8        # 앞차 속도 / 기준속도 가 이 값 이하면 느린 차
 OT_SLOW_HOLD_SEC = 2.0     # 느린 차 상태가 이 시간 이어져야 시작
 OT_LEAD_DIST_SEC = 4.0     # 앞차 거리가 (내속도 x 이 값)m 안일 때만 (너무 먼 차는 무시)
-OT_MIN_SPEED = 60.0 / 3.6  # 추월 시작 최소 속도
+OT_MIN_SPEED = 50.0 / 3.6  # 추월 시작 최소 속도 (2026-12-18: 60→50. 앞차에 막혀 60 밑으로 내려가도 시작되게)
 OT_SETTLE_SEC = 4.0        # 좌측으로 옮긴 뒤 복귀 판단 시작까지 최소 대기
 OT_RETURN_MAX_SEC = 120.0  # 복귀를 이 시간 넘게 못 하면 포기(운전자에게 맡김)
 OT_COOLDOWN_SEC = 20.0     # 끝난/포기한 뒤 다시 시작하지 않는 시간
 OT_WAIT_LC_SEC = SYS_LC_WAIT_MAX_SEC + 3.0
+OT_BOOST_PERCENT = 10      # 2026-12-18: 좌측으로 옮긴 뒤 ~ 우측 복귀가 끝날 때까지 설정속도·규정속도 한계를 이 % 만큼 올림
+OT_BOOST_TOUCH_SEC = 0.3   # 가속 신호 파일 갱신 간격
 
 
 class DesireHelper:
@@ -83,6 +87,8 @@ class DesireHelper:
     self.ot_slow_timer = 0.0
     self.ot_cooldown = 0.0
     self.ot_lc_started = False
+    self.ot_boost_on = False
+    self.ot_boost_touch = 0.0
 
     # params
     self.laneChangeNeedTorque = 0
@@ -270,6 +276,18 @@ class DesireHelper:
     self.carrot_lane_change_count = int(0.2 / DT_MDL)
     self.ot_lc_started = False
     self.ot_timer = 0.0
+
+  def _ot_boost_update(self, on: bool):
+    # 2026-12-18 추월 가속: 좌측 이동이 끝난 뒤(상태 2·3)에만 켬. 꺼질 때는 즉시 파일 삭제.
+    if on:
+      now = time.monotonic()
+      if (not self.ot_boost_on) or now - self.ot_boost_touch >= OT_BOOST_TOUCH_SEC:
+        write_boost(OT_BOOST_PERCENT)
+        self.ot_boost_touch = now
+      self.ot_boost_on = True
+    elif self.ot_boost_on:
+      clear_boost()
+      self.ot_boost_on = False
 
   def _update_overtake(self, carstate, radarState, lateral_active, driver_st):
     if self.autoOvertake <= 0 or self.laneChangeBsd < 0:  # 꺼짐 / BSD 무시 설정이면 사용 안 함
@@ -584,6 +602,7 @@ class DesireHelper:
 
     # 자동 추월 (2026-12-17)
     self._update_overtake(carstate, radarState, lateral_active, driver_st)
+    self._ot_boost_update(self.autoOvertake > 0 and self.ot_state in (2, 3))
 
     # commit last per-side
     self.left.commit_last()

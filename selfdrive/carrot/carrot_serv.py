@@ -15,6 +15,7 @@ from cereal import log
 import cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.params import Params
+from openpilot.selfdrive.carrot.overtake_boost import read_boost_ratio
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.system.hardware import PC, TICI
 from openpilot.selfdrive.navd.helpers import Coordinate
@@ -995,6 +996,11 @@ class CarrotServ:
           if not self.is_metric:
             road_speed_limit_offset *= CV.KPH_TO_MPH
           limit_speed = self.nRoadLimitSpeed + road_speed_limit_offset
+
+    # 2026-12-18 추월 가속: 자동 추월 중에는 도로 규정속도 한계도 같이 올림(안 올리면 설정속도만 올려도 한계에 막힘).
+    # 200(정보 없음)은 건드리지 않음. 카메라·커브 등 다른 한계는 그대로 적용됨. 문제시 원복
+    if limit_speed < 150:
+      limit_speed = limit_speed * read_boost_ratio()
 
     # 문제시 원복 (재억 질문 2026-08-30) - limit_speed(도로 규정속도)가 80->60처럼
     # 확 낮아질 때 즉시 그대로 반영되던 걸, 초당 ROAD_LIMIT_SPEED_MAX_DECEL_RATE
