@@ -62,8 +62,8 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   AudibleAlert.audio5: ("audio_5.wav", None, MAX_VOLUME),
   AudibleAlert.audio6: ("audio_6.wav", None, MAX_VOLUME),
   AudibleAlert.audio7: ("audio_7.wav", None, MAX_VOLUME),
-  AudibleAlert.audio8: ("audio_8.wav", None, MAX_VOLUME),
-  AudibleAlert.audio9: ("audio_9.wav", None, MAX_VOLUME),
+  AudibleAlert.audio8: ("audio_lane_change.wav", None, MAX_VOLUME),  # 2026-12-18 자동 추월 우측 복귀 안내(기존 차선변경 음성). "복귀합니다" 녹음 생기면 audio_8.wav 로 되돌림
+  AudibleAlert.audio9: ("audio_lane_change.wav", None, MAX_VOLUME),  # 2026-12-18 자동 추월 시작 안내(기존 차선변경 음성). "추월합니다" 녹음 생기면 audio_9.wav 로 되돌림
   AudibleAlert.audio10: ("audio_10.wav", None, MAX_VOLUME),
 }
 
