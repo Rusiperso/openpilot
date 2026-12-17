@@ -541,9 +541,12 @@ class CarrotPlanner:
     self._update_model_desire(sm)
 
     self.events = Events()
-    # 2026-12-18 자동 추월 시작 안내음. audio_9.wav 를 쓰며, 지금은 짧은 알림음 → "추월합니다" 녹음 파일로 교체 예정
-    if take_announce():
+    # 2026-12-18 자동 추월 안내음. 시작=audio_9.wav, 우측 복귀=audio_8.wav. 지금은 짧은 알림음 → "추월합니다"/"복귀합니다" 녹음 파일로 교체 예정
+    ot_kind = take_announce()
+    if ot_kind == "left":
       self.events.add(EventName.audio9)
+    elif ot_kind == "right":
+      self.events.add(EventName.audio8)
     carstate = sm['carState']
     vCluRatio = carstate.vCluRatio
     #controlsState = sm['controlsState']

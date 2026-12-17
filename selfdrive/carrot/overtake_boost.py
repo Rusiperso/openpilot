@@ -53,30 +53,35 @@ def read_boost_ratio() -> float:
   return ratio
 
 
-# ─── 추월 시작 안내음 신호 (2026-12-18) ───
-# 차선변경 쪽이 추월을 시작할 때 announce()를 부르면, 속도 계획 쪽이 take_announce()로 "새 안내가 있다"를 한 번만 받는다.
+# ─── 추월 안내음 신호 (2026-12-18) ───
+# 차선변경 쪽이 추월 시작("left") / 우측 복귀 시작("right")을 알리면, 속도 계획 쪽이 take_announce()로
+# 새 안내가 있을 때 한 번만 그 종류를 받는다. 3초 넘게 낡은 요청은 무시.
 ANNOUNCE_PATH = "/dev/shm/auto_overtake_announce"
 _ANNOUNCE_MAX_AGE_SEC = 3.0
 _last_announce_mtime = 0.0
 
 
-def announce():
-  """보내는 쪽: 추월 시작 안내음을 요청한다."""
+def announce(kind: str):
+  """보내는 쪽: 안내음을 요청한다. kind = "left"(추월 시작) 또는 "right"(우측 복귀 시작)."""
   try:
     with open(ANNOUNCE_PATH, "w") as f:
-      f.write(str(time.time()))
+      f.write(kind)
   except Exception:
     pass
 
 
-def take_announce() -> bool:
-  """받는 쪽: 아직 처리 안 한 새 요청이 있으면 True(한 번만). 3초 넘게 낡은 요청은 무시."""
+def take_announce():
+  """받는 쪽: 아직 처리 안 한 새 요청이 있으면 종류("left"/"right")를, 없으면 None을 한 번만 돌려준다."""
   global _last_announce_mtime
   try:
     mtime = os.path.getmtime(ANNOUNCE_PATH)
+    if mtime <= _last_announce_mtime:
+      return None
+    _last_announce_mtime = mtime
+    if time.time() - mtime >= _ANNOUNCE_MAX_AGE_SEC:
+      return None
+    with open(ANNOUNCE_PATH) as f:
+      kind = f.read().strip()
+    return kind if kind in ("left", "right") else None
   except Exception:
-    return False
-  if mtime <= _last_announce_mtime:
-    return False
-  _last_announce_mtime = mtime
-  return (time.time() - mtime) < _ANNOUNCE_MAX_AGE_SEC
+    return None

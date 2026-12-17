@@ -324,7 +324,7 @@ class DesireHelper:
         self._ot_request(BLINKER_LEFT)
         self.ot_state = 1
         self.ot_slow_timer = 0.0
-        announce()   # 2026-12-18 추월 시작 안내음(깜빡이 최소 2.5초 동안 운전자가 취소할 시간이 있음)
+        announce("left")   # 2026-12-18 추월 시작 안내음(깜빡이 최소 2.5초 동안 운전자가 취소할 시간이 있음)
 
     elif self.ot_state == 1:
       self.ot_timer += DT_MDL
@@ -345,6 +345,7 @@ class DesireHelper:
             self._ot_side_ok(self.right)):
         self._ot_request(BLINKER_RIGHT)
         self.ot_state = 3
+        announce("right")   # 2026-12-18 우측 복귀 시작 안내음
 
     elif self.ot_state == 3:
       self.ot_timer += DT_MDL
