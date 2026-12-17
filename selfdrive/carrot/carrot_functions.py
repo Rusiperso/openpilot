@@ -9,6 +9,7 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.carrot.overtake_boost import take_announce
 
 EventName = log.OnroadEvent.EventName
 LaneChangeState = log.LaneChangeState
@@ -540,6 +541,9 @@ class CarrotPlanner:
     self._update_model_desire(sm)
 
     self.events = Events()
+    # 2026-12-18 자동 추월 시작 안내음. audio_9.wav 를 쓰며, 지금은 짧은 알림음 → "추월합니다" 녹음 파일로 교체 예정
+    if take_announce():
+      self.events.add(EventName.audio9)
     carstate = sm['carState']
     vCluRatio = carstate.vCluRatio
     #controlsState = sm['controlsState']

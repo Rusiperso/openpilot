@@ -51,3 +51,32 @@ def read_boost_ratio() -> float:
     ratio = 1.0
   _cache_ratio = ratio
   return ratio
+
+
+# ─── 추월 시작 안내음 신호 (2026-12-18) ───
+# 차선변경 쪽이 추월을 시작할 때 announce()를 부르면, 속도 계획 쪽이 take_announce()로 "새 안내가 있다"를 한 번만 받는다.
+ANNOUNCE_PATH = "/dev/shm/auto_overtake_announce"
+_ANNOUNCE_MAX_AGE_SEC = 3.0
+_last_announce_mtime = 0.0
+
+
+def announce():
+  """보내는 쪽: 추월 시작 안내음을 요청한다."""
+  try:
+    with open(ANNOUNCE_PATH, "w") as f:
+      f.write(str(time.time()))
+  except Exception:
+    pass
+
+
+def take_announce() -> bool:
+  """받는 쪽: 아직 처리 안 한 새 요청이 있으면 True(한 번만). 3초 넘게 낡은 요청은 무시."""
+  global _last_announce_mtime
+  try:
+    mtime = os.path.getmtime(ANNOUNCE_PATH)
+  except Exception:
+    return False
+  if mtime <= _last_announce_mtime:
+    return False
+  _last_announce_mtime = mtime
+  return (time.time() - mtime) < _ANNOUNCE_MAX_AGE_SEC

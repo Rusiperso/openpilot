@@ -4,7 +4,7 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
 import numpy as np
 from openpilot.common.params import Params
-from openpilot.selfdrive.carrot.overtake_boost import write_boost, clear_boost
+from openpilot.selfdrive.carrot.overtake_boost import write_boost, clear_boost, announce
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
@@ -324,6 +324,7 @@ class DesireHelper:
         self._ot_request(BLINKER_LEFT)
         self.ot_state = 1
         self.ot_slow_timer = 0.0
+        announce()   # 2026-12-18 추월 시작 안내음(깜빡이 최소 2.5초 동안 운전자가 취소할 시간이 있음)
 
     elif self.ot_state == 1:
       self.ot_timer += DT_MDL
