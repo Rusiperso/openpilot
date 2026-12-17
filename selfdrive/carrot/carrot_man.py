@@ -497,6 +497,16 @@ class CarrotMan:
     msg['v_ego_kph'] = v_ego_kph
     msg['steer_deg'] = round(steer_deg, 1)
     msg['yaw_rate'] = round(yaw_rate, 4)
+    # 콤마 자체 GPS 위치를 폰에 보냄(2026-12-14): 폰 GPS가 튀거나 약할 때 폰이 참고. 위치 없으면 키를 안 넣음. #문제시 원복: 이 블록 제거
+    try:
+      if isOnroad and self.sm.alive[self.gps_location_service]:
+        _g = self.sm[self.gps_location_service]
+        if _g.hasFix:
+          msg['gps'] = [round(_g.latitude, 7), round(_g.longitude, 7), round(_g.altitude, 1),
+                        round(_g.speed, 2), round(_g.bearingDeg, 1), round(_g.horizontalAccuracy, 1),
+                        int(_g.unixTimestampMillis)]
+    except Exception:
+      pass
     msg['tbt_dist'] = self.carrot_serv.xDistToTurn
     msg['sdi_dist'] = self.carrot_serv.xSpdDist
     msg['active'] = self.controls_active
