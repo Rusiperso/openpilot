@@ -40,7 +40,7 @@
     },
   };
   const HUD_LABELS = {
-    ko: { speed: "현재속도", setSpeed: "설정속도", temp: "TEMP", gear: "GEAR", limit: "LIMIT" },
+    ko: { speed: "현재속도", setSpeed: "설정속도", temp: "TEMP", gear: "GEAR", limit: "규정속도" },
     en: { speed: "Speed", setSpeed: "Set Speed", temp: "TEMP", gear: "GEAR", limit: "LIMIT" },
     zh: { speed: "当前速度", setSpeed: "设定速度", temp: "TEMP", gear: "GEAR", limit: "LIMIT" },
   };
@@ -580,7 +580,12 @@
   }
 
   function setConnectivity(text) {
-    setText("hudConnectivity", text && String(text).trim() ? String(text).trim() : "--");
+    // 12/20 글자를 둘 다 FSD로 보이고 색으로만 구분: APN=초록, APM=파랑
+    const t = text && String(text).trim() ? String(text).trim() : "--";
+    const shown = (t === "APN" || t === "APM") ? "FSD" : t;
+    setText("hudConnectivity", shown);
+    const el = $("hudConnectivity");
+    if (el) el.style.color = t === "APN" ? "#3ddc84" : t === "APM" ? "#3b82f6" : "";
   }
 
   function setBars(n) {
