@@ -24,7 +24,9 @@ SYS_LC_WAIT_MAX_SEC = 10.0
 # 2026-12-17: 자동 좌측 추월. 앞차가 (내 속도·설정속도 중 큰 값)의 80% 이하(=20% 이상 느림)로 2초 이어지면 좌측 추월 → 우측 복귀. 문제시 AutoOvertake=0 또는 이 블록 원복
 OT_SLOW_RATIO = 0.8        # 앞차 속도 / 기준속도 가 이 값 이하면 느린 차
 OT_SLOW_HOLD_SEC = 2.0     # 느린 차 상태가 이 시간 이어져야 시작
-OT_LEAD_DIST_SEC = 4.0     # 앞차 거리가 (내속도 x 이 값)m 안일 때만 (너무 먼 차는 무시)
+OT_LOST_GRACE_SEC = 1.0    # 2026-12-20: 앞차 거리 조건 삭제(속도만 봄). 앞차 인식이 잠깐 끊겨도 이 시간까지는 '느린 차' 판단 유지
+OT_BSD_WAIT_MAX_SEC = 10.0 # 2026-12-20: 느린 차 확정 뒤 왼쪽 BSD·코너레이더가 비길 기다리는 최대 시간(넘으면 포기)
+OT_WAIT_GIVEUP_COOLDOWN_SEC = 10.0
 OT_MIN_SPEED = 50.0 / 3.6  # 추월 시작 최소 속도 (2026-12-18: 60→50. 앞차에 막혀 60 밑으로 내려가도 시작되게)
 OT_SETTLE_SEC = 4.0        # 좌측으로 옮긴 뒤 복귀 판단 시작까지 최소 대기
 OT_RETURN_MAX_SEC = 120.0  # 복귀를 이 시간 넘게 못 하면 포기(운전자에게 맡김)
@@ -85,6 +87,8 @@ class DesireHelper:
     self.ot_state = 0
     self.ot_timer = 0.0
     self.ot_slow_timer = 0.0
+    self.ot_lost_timer = 0.0
+    self.ot_wait_timer = 0.0
     self.ot_cooldown = 0.0
     self.ot_lc_started = False
     self.ot_boost_on = False
@@ -263,6 +267,8 @@ class DesireHelper:
     self.ot_state = 0
     self.ot_timer = 0.0
     self.ot_slow_timer = 0.0
+    self.ot_lost_timer = 0.0
+    self.ot_wait_timer = 0.0
     self.ot_lc_started = False
     self.ot_cooldown = max(self.ot_cooldown, cooldown)
 
@@ -313,9 +319,22 @@ class DesireHelper:
       v_set = carstate.cruiseState.speed if carstate.cruiseState.speed > 1.0 else 0.0
       v_ref = max(v_ego, v_set)
       lead = radarState.leadOne
-      slow = bool(lead.status and v_ego > OT_MIN_SPEED and lead.dRel < v_ego * OT_LEAD_DIST_SEC and
+      slow = bool(lead.status and v_ego > OT_MIN_SPEED and
                   lead.vLead < v_ref * OT_SLOW_RATIO)
-      self.ot_slow_timer = self.ot_slow_timer + DT_MDL if slow else 0.0
+      if slow:
+        self.ot_slow_timer += DT_MDL
+        self.ot_lost_timer = 0.0
+      else:
+        self.ot_lost_timer += DT_MDL
+        if self.ot_lost_timer > OT_LOST_GRACE_SEC:
+          self.ot_slow_timer = 0.0
+          self.ot_wait_timer = 0.0
+      # 느린 차 확정 뒤: 왼쪽 BSD·코너레이더(옆 물체)가 빌 때까지 최대 OT_BSD_WAIT_MAX_SEC 기다림
+      if self.ot_slow_timer >= OT_SLOW_HOLD_SEC:
+        self.ot_wait_timer += DT_MDL
+        if self.ot_wait_timer > OT_BSD_WAIT_MAX_SEC:
+          self._ot_reset(cooldown=OT_WAIT_GIVEUP_COOLDOWN_SEC)
+          return
 
       idle = (self.lane_change_state == LaneChangeState.off and self.carrot_lane_change_count == 0 and
               self.sys_lc_dir == BLINKER_NONE and self.atc_type == "")
@@ -324,6 +343,7 @@ class DesireHelper:
         self._ot_request(BLINKER_LEFT)
         self.ot_state = 1
         self.ot_slow_timer = 0.0
+        self.ot_wait_timer = 0.0
         announce("left")   # 2026-12-18 추월 시작 안내음(깜빡이 최소 2.5초 동안 운전자가 취소할 시간이 있음)
 
     elif self.ot_state == 1:
