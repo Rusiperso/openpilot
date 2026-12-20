@@ -581,6 +581,8 @@ class RadarD:
   def get_lead(self, CS, md, tracks: dict[int, Track], index: int, lead_msg: capnp._DynamicStructReader,
                model_v_ego: float, low_speed_override: bool = True) -> dict[str, Any]:
 
+    if not hasattr(self, '_far_stop_cnt'):
+      self._far_stop_cnt = {0: 0, 1: 0}
     v_ego = self.v_ego
     ready = self.ready
 
@@ -608,6 +610,14 @@ class RadarD:
       radar = True
     elif (track is None) and ready and (lead_msg.prob > .5):
         lead_dict = self.vision_tracks[index].get_lead(md)
+        self._far_stop_cnt[index] = 0
+    elif (track is None) and ready and (v_ego > 22.0 and lead_msg.prob > .4 and lead_msg.x[0] > 60.0 and lead_msg.v[0] < 3.0):
+        # 2026-12-20 고속(80km/h+)에서 멀리 멈춰 있는 차: 카메라 확신이 조금 낮아도 0.5초 계속 보이면 인정(레이더 없이 카메라만일 때). 문제시 원복
+        self._far_stop_cnt[index] += 1
+        if self._far_stop_cnt[index] > int(0.5 / DT_MDL):
+          lead_dict = self.vision_tracks[index].get_lead(md)
+    else:
+        self._far_stop_cnt[index] = 0
 
     if self.enable_corner_radar > 1:
       lead_dict = self.corner_radar(CS, lead_dict)

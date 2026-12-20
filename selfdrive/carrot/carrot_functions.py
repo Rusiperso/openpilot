@@ -739,7 +739,9 @@ class CarrotPlanner:
     stopping_active = (self.xState in [XState.e2eStop, XState.e2eStopped])
     if stopping_active and stop_dist < 300.0:
       stop_dist_soft = max(stop_dist - 1.0, 0.0)
-      v_soft = float(np.sqrt(max(0.0, 2.0 * self.comfort_brake * stop_dist_soft)))
+      # 2026-12-20 신호 정지: 멀 때는 감속 기준을 낮춰(최대 -25%) 일찍·부드럽게 시작 → 50m 근처에서 갑자기 세게 밟는 것 방지. 문제시 원복
+      far_soften = float(np.interp(stop_dist, [20.0, 100.0], [1.0, 0.75]))
+      v_soft = float(np.sqrt(max(0.0, 2.0 * self.comfort_brake * far_soften * stop_dist_soft)))
       v_cruise = min(v_cruise, v_soft)
 
     self.v_cruise = v_cruise
