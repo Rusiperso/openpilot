@@ -5,6 +5,12 @@ from openpilot.common.realtime import DT_MDL
 import numpy as np
 from openpilot.common.params import Params
 from openpilot.selfdrive.carrot.overtake_boost import write_boost, clear_boost, announce
+from openpilot.selfdrive.carrot.turn_blinker_keep import write_keep, clear_keep
+
+# 2026-12-21 턴 깜빡이 유지: 턴 안내 때문에 한 차선변경이 끝나도, 턴 안내가 이어지는 동안 깜빡이를 계속 켠다. 문제시 원복
+TURN_KEEP_ATC_TYPES = ("turn left", "turn right", "fork left", "fork right", "atc left", "atc right")
+TURN_KEEP_MAX_SEC = 90.0
+TURN_KEEP_MAX_DIST = 400.0   # 차선변경이 끝난 시점에 턴까지 이 거리(m) 이내일 때만 유지
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
@@ -74,6 +80,9 @@ class DesireHelper:
     self.sys_lc_timer = 0.0             # 시스템 깜빡이를 켠 뒤 흐른 시간(초)
     self.sys_echo_ignore = False        # 차선변경이 끝난 뒤 우리가 켠 램프가 꺼질 때까지 운전자 깜빡이로 안 봄
     self.sys_done_atc_type = ""         # 이미 끝난 ATC 종류(같은 종류가 이어지는 동안 다시 시작하지 않음)
+    self.turn_keep_dir = BLINKER_NONE   # 2026-12-21 차선변경이 끝난 뒤 턴이 끝날 때까지 켜 둘 깜빡이 방향
+    self.turn_keep_sec = 0.0
+    self.turn_keep_touch = 0.0
 
     # auto lane change
     self.auto_lane_change_enable = False
@@ -605,6 +614,12 @@ class DesireHelper:
               # 시스템이 켠 깜빡이로 한 차선변경은 끝나면 깜빡이를 끈다 (자동 반복 없음) (2026-10-17)
               self.lane_change_state = LaneChangeState.off
               self.next_lane_change = False
+              # 2026-12-21 턴 안내 때문에 한 차선변경이면 턴이 끝날 때까지 깜빡이 유지
+              # (턴까지 400m 넘게 남았으면 유지 안 함: 멀리서 한 안내 차선변경 때문에 한참 켜 두지 않게)
+              if (self.atc_type in TURN_KEEP_ATC_TYPES and self.sys_lc_dir in (BLINKER_LEFT, BLINKER_RIGHT) and
+                  0 <= carrotMan.xDistToTurn <= TURN_KEEP_MAX_DIST):
+                self.turn_keep_dir = self.sys_lc_dir
+                self.turn_keep_sec = 0.0
               self._release_sys_lc()
             elif desire_enabled:
               self.lane_change_state = LaneChangeState.preLaneChange
@@ -621,6 +636,20 @@ class DesireHelper:
       self.lane_change_timer = 0.0
     else:
       self.lane_change_timer += DT_MDL
+
+    # 턴 깜빡이 유지 (2026-12-21): 턴 안내가 이어지는 동안만. 운전자 반대 깜빡이·크루즈 꺼짐·새 차선변경·시간 초과면 접는다.
+    if self.turn_keep_dir != BLINKER_NONE:
+      self.turn_keep_sec += DT_MDL
+      if (self.atc_type not in TURN_KEEP_ATC_TYPES or not lateral_active or
+          driver_st not in (BLINKER_NONE, self.turn_keep_dir) or
+          self.lane_change_state != LaneChangeState.off or self.turn_keep_sec > TURN_KEEP_MAX_SEC):
+        self.turn_keep_dir = BLINKER_NONE
+        clear_keep()
+      else:
+        now = time.monotonic()
+        if now - self.turn_keep_touch >= 0.2:
+          write_keep(self.turn_keep_dir)
+          self.turn_keep_touch = now
 
     # 자동 추월 (2026-12-17)
     self._update_overtake(carstate, radarState, lateral_active, driver_st)

@@ -30,6 +30,7 @@ from selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.selfdrive.carrot.carrot_controls import CarrotControls
+from openpilot.selfdrive.carrot.turn_blinker_keep import read_keep as read_turn_keep
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -133,6 +134,12 @@ class Controls:
     if model_v2.meta.laneChangeState != LaneChangeState.off:
       CC.leftBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.left
       CC.rightBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.right
+    else:
+      # 2026-12-21 턴 깜빡이 유지: 턴 안내 때문에 한 차선변경이 끝난 뒤에도 턴이 끝날 때까지 램프 유지. 문제시 원복
+      _keep = read_turn_keep()
+      if _keep:
+        CC.leftBlinker = _keep == 1
+        CC.rightBlinker = _keep == 2
 
     if not CC.latActive:
       self.LaC.reset()
