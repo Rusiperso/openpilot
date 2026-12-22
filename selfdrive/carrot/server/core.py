@@ -123,6 +123,13 @@ async def log_mw(request, handler):
   t0 = time.time()
   try:
     resp = await handler(request)
+    # 12/22 화면 파일(html/js/css)이 브라우저에 오래 남아 수정이 안 보이던 문제:
+    # 매번 "바뀌었나?"만 확인하게 함(안 바뀌었으면 빠르게 재사용)
+    try:
+      if "Cache-Control" not in resp.headers and request.path.endswith((".html", ".js", ".css", "/")):
+        resp.headers["Cache-Control"] = "no-cache"
+    except Exception:
+      pass
     return resp
   finally:
     #dt = (time.time() - t0) * 1000

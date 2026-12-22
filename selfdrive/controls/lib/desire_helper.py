@@ -9,6 +9,7 @@ from openpilot.selfdrive.carrot.turn_blinker_keep import write_keep, clear_keep
 
 # 2026-12-21 턴 깜빡이 유지: 턴 안내 때문에 한 차선변경이 끝나도, 턴 안내가 이어지는 동안 깜빡이를 계속 켠다. 문제시 원복
 TURN_KEEP_ATC_TYPES = ("turn left", "turn right", "fork left", "fork right", "atc left", "atc right")
+TURN_NO_LC_ATC_TYPES = ("turn left", "turn right", "atc left", "atc right")   # 좌/우회전 안내(갈림길 fork는 제외)
 TURN_KEEP_MAX_SEC = 90.0
 TURN_KEEP_MAX_DIST = 400.0   # 차선변경이 끝난 시점에 턴까지 이 거리(m) 이내일 때만 유지
 
@@ -346,7 +347,8 @@ class DesireHelper:
           return
 
       idle = (self.lane_change_state == LaneChangeState.off and self.carrot_lane_change_count == 0 and
-              self.sys_lc_dir == BLINKER_NONE and self.atc_type == "")
+              self.sys_lc_dir == BLINKER_NONE and self.turn_keep_dir == BLINKER_NONE and
+              self.atc_type not in TURN_KEEP_ATC_TYPES)   # 12/22 콤마는 안내 없을 때 ""가 아니라 "none"을 보내 추월이 영영 시작 안 됐음
       if (self.ot_slow_timer >= OT_SLOW_HOLD_SEC and self.ot_cooldown == 0.0 and idle and
               self._ot_side_ok(self.left)):
         self._ot_request(BLINKER_LEFT)
@@ -445,6 +447,12 @@ class DesireHelper:
           atc_enabled = False
     sys_lc_active = self.sys_lc_dir != BLINKER_NONE
 
+    # 2026-12-22 좌/우회전 안내("턴합니다")는 차선변경을 하지 않는다. 깜빡이만 켜 둔다(아래 턴 깜빡이 유지). 문제시 원복
+    # 우리가 켜 둔 같은 방향 램프는 운전자 깜빡이로 오인하지 않는다.
+    if self.turn_keep_dir != BLINKER_NONE and driver_st == self.turn_keep_dir:
+      driver_enabled = False
+    turn_no_lc = (atc_enabled and not driver_enabled and self.atc_type in TURN_NO_LC_ATC_TYPES)
+
     desire_enabled = driver_enabled or atc_enabled
     blinker_state = driver_st if driver_enabled else atc_st
 
@@ -527,7 +535,8 @@ class DesireHelper:
         self.turn_direction = TurnDirection.none
 
         if self.lane_change_state == LaneChangeState.off:
-          if desire_enabled and not self.prev_desire_enabled and not below_lane_change_speed and side is not None:
+          if desire_enabled and not self.prev_desire_enabled and not below_lane_change_speed and side is not None \
+             and not turn_no_lc:
             self.lane_change_state = LaneChangeState.preLaneChange
             self.lane_change_ll_prob = 1.0
             self.lane_change_delay = self.laneChangeDelay
@@ -636,6 +645,12 @@ class DesireHelper:
       self.lane_change_timer = 0.0
     else:
       self.lane_change_timer += DT_MDL
+
+    # 2026-12-22 좌/우회전 안내가 나오면 차선변경 없이 깜빡이만 켜서 턴이 끝날 때까지 유지
+    if (turn_no_lc and lateral_active and self.lane_change_state == LaneChangeState.off and
+        self.turn_keep_dir == BLINKER_NONE and 0 <= carrotMan.xDistToTurn <= TURN_KEEP_MAX_DIST):
+      self.turn_keep_dir = BLINKER_LEFT if self.atc_type in ("turn left", "atc left") else BLINKER_RIGHT
+      self.turn_keep_sec = 0.0
 
     # 턴 깜빡이 유지 (2026-12-21): 턴 안내가 이어지는 동안만. 운전자 반대 깜빡이·크루즈 꺼짐·새 차선변경·시간 초과면 접는다.
     if self.turn_keep_dir != BLINKER_NONE:
