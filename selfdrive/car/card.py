@@ -20,7 +20,6 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseCarrot
-from openpilot.selfdrive.carrot.overtake_boost import read_boost_ratio
 from openpilot.selfdrive.car.car_specific import MockCarState
 
 REPLAY = "REPLAY" in os.environ
@@ -216,9 +215,6 @@ class Car:
     else:
       v_cruise_kph = self.v_cruise_helper.v_cruise_kph
       v_cruise_cluster_kph = self.v_cruise_helper.v_cruise_cluster_kph
-      # 2026-12-18 추월 가속: 감속·계산에 쓰는 설정속도만 올리고, 계기판 표시값(cluster)과 실제 설정값은 그대로. 문제시 원복
-      if v_cruise_kph > 0:
-        v_cruise_kph = v_cruise_kph * read_boost_ratio()
     CS.logCarrot = self.v_cruise_helper.log
     CS.vCruise = float(v_cruise_kph)
     CS.vCruiseCluster = float(v_cruise_cluster_kph)

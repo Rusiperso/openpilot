@@ -62,8 +62,8 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   AudibleAlert.audio5: ("audio_5.wav", None, MAX_VOLUME),
   AudibleAlert.audio6: ("audio_6.wav", None, MAX_VOLUME),
   AudibleAlert.audio7: ("audio_7.wav", None, MAX_VOLUME),
-  AudibleAlert.audio8: ("audio_8.wav", None, MAX_VOLUME),  # 2026-12-18 "복귀합니다"
-  AudibleAlert.audio9: ("audio_9.wav", None, MAX_VOLUME),  # 2026-12-18 "추월합니다"
+  AudibleAlert.audio8: ("audio_8.wav", None, MAX_VOLUME),
+  AudibleAlert.audio9: ("audio_9.wav", None, MAX_VOLUME),
   AudibleAlert.audio10: ("audio_10.wav", None, MAX_VOLUME),
 }
 

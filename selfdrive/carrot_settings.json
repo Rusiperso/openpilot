@@ -1698,22 +1698,6 @@
       "cdescr": "0: 颜色+类型(黄线阻止), 1: 仅类型(虚线/实线), 2: 仅类型+实线扭矩override"
     },
     {
-      "group": "조향일반",
-      "name": "AutoOvertake",
-      "title": "자동 좌측 추월",
-      "descr": "0: 사용안함\n1: 앞차가 설정속도보다 20% 이상 느리면 좌측 추월 후 우측 복귀(BSD 확인, 점선만)",
-      "egroup": "LAT",
-      "etitle": "Auto Left Overtake",
-      "edescr": "0: Off, 1: Overtake on the left when the lead is 20%+ slower, then return right (BSD checked, dashed lines only)",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "cgroup": "转向",
-      "ctitle": "自动左侧超车",
-      "cdescr": "0: 关闭, 1: 前车慢20%以上时从左侧超车并返回右侧(检查BSD, 仅虚线)"
-    },
-    {
       "group": "시작",
       "name": "HapticFeedbackWhenSpeedCamera",
       "title": "핸들햅틱기능사용(0)",

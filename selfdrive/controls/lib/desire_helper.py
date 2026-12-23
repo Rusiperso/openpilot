@@ -4,7 +4,6 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
 import numpy as np
 from openpilot.common.params import Params
-from openpilot.selfdrive.carrot.overtake_boost import write_boost, clear_boost, announce
 from openpilot.selfdrive.carrot.turn_blinker_keep import write_keep, clear_keep
 
 # 2026-12-21 턴 깜빡이 유지: 턴 안내 때문에 한 차선변경이 끝나도, 턴 안내가 이어지는 동안 깜빡이를 계속 켠다. 문제시 원복
@@ -28,19 +27,6 @@ SYS_BLINK_MIN_SEC = 2.5
 # 시스템 차선변경이 시작 조건(빈 차선 등)을 못 맞춰 계속 기다리면 이 시간 뒤에 포기하고 깜빡이를 끈다.
 SYS_LC_WAIT_MAX_SEC = 10.0
 
-# 2026-12-17: 자동 좌측 추월. 앞차가 (내 속도·설정속도 중 큰 값)의 80% 이하(=20% 이상 느림)로 2초 이어지면 좌측 추월 → 우측 복귀. 문제시 AutoOvertake=0 또는 이 블록 원복
-OT_SLOW_RATIO = 0.8        # 앞차 속도 / 기준속도 가 이 값 이하면 느린 차
-OT_SLOW_HOLD_SEC = 2.0     # 느린 차 상태가 이 시간 이어져야 시작
-OT_LOST_GRACE_SEC = 1.0    # 2026-12-20: 앞차 거리 조건 삭제(속도만 봄). 앞차 인식이 잠깐 끊겨도 이 시간까지는 '느린 차' 판단 유지
-OT_BSD_WAIT_MAX_SEC = 10.0 # 2026-12-20: 느린 차 확정 뒤 왼쪽 BSD·코너레이더가 비길 기다리는 최대 시간(넘으면 포기)
-OT_WAIT_GIVEUP_COOLDOWN_SEC = 10.0
-OT_MIN_SPEED = 50.0 / 3.6  # 추월 시작 최소 속도 (2026-12-18: 60→50. 앞차에 막혀 60 밑으로 내려가도 시작되게)
-OT_SETTLE_SEC = 4.0        # 좌측으로 옮긴 뒤 복귀 판단 시작까지 최소 대기
-OT_RETURN_MAX_SEC = 120.0  # 복귀를 이 시간 넘게 못 하면 포기(운전자에게 맡김)
-OT_COOLDOWN_SEC = 20.0     # 끝난/포기한 뒤 다시 시작하지 않는 시간
-OT_WAIT_LC_SEC = SYS_LC_WAIT_MAX_SEC + 3.0
-OT_BOOST_PERCENT = 10      # 2026-12-18: 좌측으로 옮긴 뒤 ~ 우측 복귀가 끝날 때까지 설정속도·규정속도 한계를 이 % 만큼 올림
-OT_BOOST_TOUCH_SEC = 0.3   # 가속 신호 파일 갱신 간격
 
 
 class DesireHelper:
@@ -92,17 +78,6 @@ class DesireHelper:
     # keep pulse
     self.keep_pulse_timer = 0.0
 
-    # 자동 추월 (2026-12-17): 0 대기, 1 좌측 차선변경 중, 2 좌측 주행(복귀 대기), 3 우측 복귀 중
-    self.autoOvertake = 0
-    self.ot_state = 0
-    self.ot_timer = 0.0
-    self.ot_slow_timer = 0.0
-    self.ot_lost_timer = 0.0
-    self.ot_wait_timer = 0.0
-    self.ot_cooldown = 0.0
-    self.ot_lc_started = False
-    self.ot_boost_on = False
-    self.ot_boost_touch = 0.0
 
     # params
     self.laneChangeNeedTorque = 0
@@ -128,7 +103,6 @@ class DesireHelper:
       self.laneChangeNeedTorque = self.params.get_int("LaneChangeNeedTorque")
       self.laneChangeBsd = self.params.get_int("LaneChangeBsd")
       self.laneLineCheck = self.params.get_int("LaneLineCheck")
-      self.autoOvertake = self.params.get_int("AutoOvertake")
       self.laneChangeDelay = self.params.get_float("LaneChangeDelay") * 0.1
       self.modelTurnSpeedFactor = self.params.get_float("ModelTurnSpeedFactor") * 0.1
 
@@ -267,124 +241,6 @@ class DesireHelper:
     # externally readable
     self.lane_change_available_left = self.left.lane_change_available
     self.lane_change_available_right = self.right.lane_change_available
-
-  # ─────────────────────────────────────────────
-  # 자동 추월 (2026-12-17)
-  # 좌측 차선변경 요청은 기존 Carrot LANECHANGE 경로(깜빡이 + 시작 전 BSD/물체/차선 검사)를 그대로 재사용한다.
-  # 여기서는 "언제 요청할지"만 정한다. 요청은 BSD가 비었을 때만 내므로 깜빡이도 그때 켜진다.
-  # ─────────────────────────────────────────────
-  def _ot_reset(self, cooldown=0.0):
-    self.ot_state = 0
-    self.ot_timer = 0.0
-    self.ot_slow_timer = 0.0
-    self.ot_lost_timer = 0.0
-    self.ot_wait_timer = 0.0
-    self.ot_lc_started = False
-    self.ot_cooldown = max(self.ot_cooldown, cooldown)
-
-  def _ot_side_ok(self, side) -> bool:
-    # BSD·옆 앞차(레이더)·차선 모양은 side.lane_change_available에 이미 포함. 추월은 거기에 "점선만" 조건을 더 엄격히 건다.
-    line_ok = (side.lane_line_info_raw < 20) and (side.lane_line_info_mod in (0, 5))
-    return bool(side.lane_change_available and line_ok and (side.lane_available or side.edge_available))
-
-  def _ot_request(self, blinker):
-    self.carrot_blinker_state = blinker
-    self.carrot_lane_change_count = int(0.2 / DT_MDL)
-    self.ot_lc_started = False
-    self.ot_timer = 0.0
-
-  def _ot_boost_update(self, on: bool):
-    # 2026-12-18 추월 가속: 좌측 이동이 끝난 뒤(상태 2·3)에만 켬. 꺼질 때는 즉시 파일 삭제.
-    if on:
-      now = time.monotonic()
-      if (not self.ot_boost_on) or now - self.ot_boost_touch >= OT_BOOST_TOUCH_SEC:
-        write_boost(OT_BOOST_PERCENT)
-        self.ot_boost_touch = now
-      self.ot_boost_on = True
-    elif self.ot_boost_on:
-      clear_boost()
-      self.ot_boost_on = False
-
-  def _update_overtake(self, carstate, radarState, lateral_active, driver_st):
-    if self.autoOvertake <= 0 or self.laneChangeBsd < 0:  # 꺼짐 / BSD 무시 설정이면 사용 안 함
-      if self.ot_state != 0:
-        self._ot_reset()
-      return
-
-    self.ot_cooldown = max(0.0, self.ot_cooldown - DT_MDL)
-    v_ego = carstate.vEgo
-
-    # 운전자가 개입하면 접는다 (크루즈/조향 꺼짐, 운전자 깜빡이, 조향 개입)
-    if not lateral_active or driver_st != BLINKER_NONE or carstate.steeringPressed:
-      if self.ot_state != 0 or self.ot_slow_timer > 0.0:
-        self._ot_reset(cooldown=OT_COOLDOWN_SEC)
-      return
-
-    lc_busy = self.lane_change_state in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
-    if lc_busy:
-      self.ot_lc_started = True
-
-    if self.ot_state == 0:
-      # 기준속도: 앞차에 막혀 내가 느려졌어도 설정속도 기준으로 "느린 차"를 판단
-      v_set = carstate.cruiseState.speed if carstate.cruiseState.speed > 1.0 else 0.0
-      v_ref = max(v_ego, v_set)
-      lead = radarState.leadOne
-      slow = bool(lead.status and v_ego > OT_MIN_SPEED and
-                  lead.vLead < v_ref * OT_SLOW_RATIO)
-      if slow:
-        self.ot_slow_timer += DT_MDL
-        self.ot_lost_timer = 0.0
-      else:
-        self.ot_lost_timer += DT_MDL
-        if self.ot_lost_timer > OT_LOST_GRACE_SEC:
-          self.ot_slow_timer = 0.0
-          self.ot_wait_timer = 0.0
-      # 느린 차 확정 뒤: 왼쪽 BSD·코너레이더(옆 물체)가 빌 때까지 최대 OT_BSD_WAIT_MAX_SEC 기다림
-      if self.ot_slow_timer >= OT_SLOW_HOLD_SEC:
-        self.ot_wait_timer += DT_MDL
-        if self.ot_wait_timer > OT_BSD_WAIT_MAX_SEC:
-          self._ot_reset(cooldown=OT_WAIT_GIVEUP_COOLDOWN_SEC)
-          return
-
-      idle = (self.lane_change_state == LaneChangeState.off and self.carrot_lane_change_count == 0 and
-              self.sys_lc_dir == BLINKER_NONE and self.turn_keep_dir == BLINKER_NONE and
-              self.atc_type not in TURN_KEEP_ATC_TYPES)   # 12/22 콤마는 안내 없을 때 ""가 아니라 "none"을 보내 추월이 영영 시작 안 됐음
-      if (self.ot_slow_timer >= OT_SLOW_HOLD_SEC and self.ot_cooldown == 0.0 and idle and
-              self._ot_side_ok(self.left)):
-        self._ot_request(BLINKER_LEFT)
-        self.ot_state = 1
-        self.ot_slow_timer = 0.0
-        self.ot_wait_timer = 0.0
-        announce("left")   # 2026-12-18 추월 시작 안내음(깜빡이 최소 2.5초 동안 운전자가 취소할 시간이 있음)
-
-    elif self.ot_state == 1:
-      self.ot_timer += DT_MDL
-      if self.ot_lc_started and self.lane_change_state == LaneChangeState.off:
-        self.ot_state = 2          # 좌측 차선변경 끝
-        self.ot_timer = 0.0
-        self.ot_lc_started = False
-      elif (not self.ot_lc_started) and self.ot_timer > OT_WAIT_LC_SEC:
-        self._ot_reset(cooldown=OT_COOLDOWN_SEC)   # 시스템이 조건을 못 맞춰 포기함
-
-    elif self.ot_state == 2:
-      # 복귀: 오른쪽 BSD + 오른쪽 앞(추월당한 차 포함)이 비고 + 점선일 때만
-      self.ot_timer += DT_MDL
-      if self.ot_timer > OT_RETURN_MAX_SEC:
-        self._ot_reset(cooldown=OT_COOLDOWN_SEC)
-      elif (self.ot_timer >= OT_SETTLE_SEC and self.lane_change_state == LaneChangeState.off and
-            self.carrot_lane_change_count == 0 and self.sys_lc_dir == BLINKER_NONE and
-            self._ot_side_ok(self.right)):
-        self._ot_request(BLINKER_RIGHT)
-        self.ot_state = 3
-        announce("right")   # 2026-12-18 우측 복귀 시작 안내음
-
-    elif self.ot_state == 3:
-      self.ot_timer += DT_MDL
-      if self.ot_lc_started and self.lane_change_state == LaneChangeState.off:
-        self._ot_reset(cooldown=OT_COOLDOWN_SEC)   # 복귀 끝
-      elif (not self.ot_lc_started) and self.ot_timer > OT_WAIT_LC_SEC:
-        self.ot_state = 2                          # 복귀 못 했으면 다시 대기로
-        self.ot_timer = OT_SETTLE_SEC
 
   def _get_selected_side(self, blinker_state: int) -> SideState:
     return self.left if blinker_state == BLINKER_LEFT else self.right
@@ -666,9 +522,6 @@ class DesireHelper:
           write_keep(self.turn_keep_dir)
           self.turn_keep_touch = now
 
-    # 자동 추월 (2026-12-17)
-    self._update_overtake(carstate, radarState, lateral_active, driver_st)
-    self._ot_boost_update(self.autoOvertake > 0 and self.ot_state in (2, 3))
 
     # commit last per-side
     self.left.commit_last()

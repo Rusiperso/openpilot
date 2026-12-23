@@ -9,7 +9,6 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.carrot.overtake_boost import take_announce
 
 EventName = log.OnroadEvent.EventName
 LaneChangeState = log.LaneChangeState
@@ -541,12 +540,6 @@ class CarrotPlanner:
     self._update_model_desire(sm)
 
     self.events = Events()
-    # 2026-12-18 자동 추월 안내음. 시작=audio_9.wav, 우측 복귀=audio_8.wav. 지금은 짧은 알림음 → "추월합니다"/"복귀합니다" 녹음 파일로 교체 예정
-    ot_kind = take_announce()
-    if ot_kind == "left":
-      self.events.add(EventName.audio9)
-    elif ot_kind == "right":
-      self.events.add(EventName.audio8)
     carstate = sm['carState']
     vCluRatio = carstate.vCluRatio
     #controlsState = sm['controlsState']
@@ -565,9 +558,9 @@ class CarrotPlanner:
     v_ego_cluster_kph = v_ego_cluster * CV.MS_TO_KPH
 
     leadOne = radarstate.leadOne
-    # 2026-10-28 앞차 느림 알림음: 앞차가 확실히 잡혔고 내 속도의 80% 이하인데 내가 60km/h 이상으로 크루즈로 달리면 알림음 2번만 울림. (2026-12-18: 60→50km/h, 자동 추월 최소속도와 맞춤)
+    # 2026-10-28 앞차 느림 알림음: 앞차가 확실히 잡혔고 내 속도의 80% 이하인데 내가 60km/h 이상으로 크루즈로 달리면 알림음 2번만 울림.
     # 페달을 밟고 있으면 안 울림. 앞차가 사라지거나 느리지 않게 3초 이어지면 다시 대기. 문제시 원복
-    slow_lead = bool(leadOne.status) and v_ego_kph >= 50.0 and leadOne.dRel < 150.0 and leadOne.vLead < v_ego * 0.8                 and carstate.cruiseState.enabled and not carstate.gasPressed and not carstate.brakePressed
+    slow_lead = bool(leadOne.status) and v_ego_kph >= 60.0 and leadOne.dRel < 150.0 and leadOne.vLead < v_ego * 0.8                 and carstate.cruiseState.enabled and not carstate.gasPressed and not carstate.brakePressed
     if slow_lead:
       self.slow_lead_clear = 0
       self.slow_lead_count += 1
