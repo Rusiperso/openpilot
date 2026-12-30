@@ -2494,243 +2494,190 @@ public:
     float freeSpace = 0.0f;
     float voltage = 0.0f;
     void drawHud(UIState* s) {
+        // 화면 배치: 새 당근 화면 모양 (상자 없이 글자를 바로 크게 씀). #문제시 원복
         int show_device_state = params.getInt("ShowDeviceState");
         blink_timer = (blink_timer + 1) % 16;
-        disp_timer = (disp_timer + 1) % 64; 
+        disp_timer = (disp_timer + 1) % 64;
         nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
 
-        int x = 140;// 120;
-        int y = s->fb_h - 500;// 300;// 410;
+        const SubMaster& sm = *(s->sm);
+        auto carState = sm["carState"].getCarState();
 
-        int bx = x;
-        int by = y + 270;
 #ifdef __UI_TEST
         xSpdLimit = 50;
         xSignType = 1;
+        active_carrot = 2;
+        nRoadLimitSpeed = 30;
 #endif
-        bool cam_detected = false;
-        if (xSpdLimit > 0 && xSignType != 22 && xSignType != 4) cam_detected = true;
-        NVGcolor stroke_color = COLOR_WHITE;
-        NVGcolor bg_color = (cam_detected && blink_timer > 8)?COLOR_RED_ALPHA(180):COLOR_BLACK_ALPHA(90);
-        if (show_device_state > 0) {
-          ui_fill_rect(s->vg, { bx - 120, by - 270, 475, 495 }, bg_color, 30, 2, &stroke_color);
-        }
-        else {
-          ui_fill_rect(s->vg, { bx - 120, by - 270 + 140, 475, 495 - 140 }, bg_color, 30, 2, &stroke_color);
-        }
+        const int speed_x = 220;
+        const int speed_y = s->fb_h - 120;
+        bool cam_detected = xSpdLimit > 0 && xSignType != 22 && xSignType != 4;
 
-
-        // draw traffic light
+        // 신호등 (속도 숫자 뒤)
         int icon_red = icon_size;
         int icon_green = icon_size;
         bool red_light = trafficState == 1;
         bool green_light = trafficState == 2;
-
-        if(trafficState_carrot == 1) {
-			red_light = true;
+        if (trafficState_carrot == 1) {
+            red_light = true;
             icon_red *= 1.5;
-		}
-		else if(trafficState_carrot == 2) {
-			green_light = true;
+        }
+        else if (trafficState_carrot == 2) {
+            green_light = true;
             icon_green *= 1.5;
-		}
-        if (red_light) ui_draw_image(s, { x - icon_red / 2, y - icon_red / 2 + 270, icon_red, icon_red }, "ic_traffic_red", 1.0f);
-        else if (green_light) ui_draw_image(s, { x - icon_green / 2, y - icon_green / 2 + 270, icon_green, icon_green }, "ic_traffic_green", 1.0f);
+        }
+        const int light_y = speed_y - 80;
+        if (red_light) ui_draw_image(s, { speed_x - icon_red / 2, light_y - icon_red / 2, icon_red, icon_red }, "ic_traffic_red", 1.0f);
+        else if (green_light) ui_draw_image(s, { speed_x - icon_green / 2, light_y - icon_green / 2, icon_green, icon_green }, "ic_traffic_green", 1.0f);
 
-        // draw speed
+        // 현재 속도
         char speed[32];
         sprintf(speed, "%.0f", (s->scene.is_metric)? v_ego * MS_TO_KPH : v_ego * MS_TO_MPH);
-        ui_draw_text(s, bx, by + 50, speed, 120, COLOR_WHITE, BOLD, 3.0f, 8.0f);
-        ui_draw_image(s, { bx - 100, by - 60, 350, 150 }, "ic_speed_bg", 1.0f);
+        ui_draw_text(s, speed_x, speed_y, speed, 230, COLOR_WHITE, BOLD, 6.0f, 8.0f);
 
-        // draw EV indicator to the right of the green status dot (동그라미 안 겹치게 오른쪽으로 이동)
-        if (evModeActive && evModeValid) {
-          ui_draw_text(s, bx + 130, by - 85, "EV", 50, COLOR_GREEN, BOLD);
-        }
-
-        // draw cruise speed
+        // 설정 속도
         char cruise_speed[32];
-        int cruise_x = bx + 170;
-        int cruise_y = by + 15;
-        if(longActive) sprintf(cruise_speed, "%d", (int)((s->scene.is_metric)?v_cruise: v_cruise * KM_TO_MILE + 0.5));
-		    else sprintf(cruise_speed, "--");
+        const int cruise_x = 465;
+        const int cruise_y = s->fb_h - 122;
+        if (longActive) sprintf(cruise_speed, "%d", (int)((s->scene.is_metric)?v_cruise: v_cruise * KM_TO_MILE + 0.5));
+        else sprintf(cruise_speed, "--");
         if (strcmp(cruise_speed_last, cruise_speed) != 0) {
-			    strcpy(cruise_speed_last, cruise_speed);
-          if(strcmp(cruise_speed, "--"))
-            ui_draw_text_a(s, cruise_x, cruise_y, cruise_speed, 60, COLOR_GREEN, BOLD);
-		    }
-        ui_draw_text(s, cruise_x, cruise_y, cruise_speed, 60, COLOR_GREEN, BOLD, 1.0, 5.0, COLOR_BLACK, COLOR_BLACK);
+            strcpy(cruise_speed_last, cruise_speed);
+            if (strcmp(cruise_speed, "--"))
+                ui_draw_text_a(s, cruise_x, cruise_y, cruise_speed, 110, COLOR_ORANGE, BOLD);
+        }
+        ui_draw_text(s, cruise_x, cruise_y, cruise_speed, 110, COLOR_ORANGE, BOLD, 4.0f, 5.0f);
 
-        // draw apply speed
-        NVGcolor textColor = COLOR_GREEN;
-        NVGcolor white_color = COLOR_WHITE;
-        char apply_speed_str[32];
-        int apply_x = bx + 250;
-        int apply_y = by - 50;
-
+        // 적용 속도 (설정 속도 위에 "cam 60" 처럼)
+        char apply_str[64] = "";
+        NVGcolor apply_color = COLOR_GREEN;
         if (apply_source.length()) {
-            sprintf(apply_speed_str, "%d", (int)((s->scene.is_metric)?apply_speed:apply_speed * KM_TO_MILE + 0.5));
-            textColor = COLOR_OCHRE;    // apply speed가 작동되면... 색을 바꾸자.
-            ui_draw_text(s, apply_x, apply_y, apply_speed_str, 50, textColor, BOLD, 1.0, 5.0, COLOR_BLACK, COLOR_BLACK);
-            ui_draw_text(s, apply_x, apply_y - 50, apply_source.toStdString().c_str(), 30, textColor, BOLD, 1.0, 5.0, COLOR_BLACK, COLOR_BLACK);
+            sprintf(apply_str, "%s %d", apply_source.toStdString().c_str(), (int)((s->scene.is_metric)?apply_speed:apply_speed * KM_TO_MILE + 0.5));
+            apply_color = COLOR_OCHRE;
         }
-		    else if(abs(cruiseTarget - v_cruise) > 0.5) {
-            sprintf(apply_speed_str, "%d", (int)((s->scene.is_metric)?cruiseTarget: cruiseTarget * KM_TO_MILE + 0.5));
-			      ui_draw_text(s, apply_x, apply_y, apply_speed_str, 50, textColor, BOLD, 1.0, 5.0, COLOR_BLACK, COLOR_BLACK);
-            ui_draw_text(s, apply_x, apply_y - 50, "eco", 30, textColor, BOLD, 1.0, 5.0, COLOR_BLACK, COLOR_BLACK);
-		    }
-        const SubMaster& sm = *(s->sm);
-
-        // draw gap info
-        char driving_mode_str[32] = "연비";
-        int driving_mode = myDrivingMode;// params.getInt("MyDrivingMode");
-        NVGcolor mode_color = COLOR_GREEN_ALPHA(210);
-        NVGcolor text_color = COLOR_WHITE;
-        switch (driving_mode) {
-        case 1: strcpy(driving_mode_str, tr("ECO").toStdString().c_str()); mode_color = COLOR_GREEN_ALPHA(210);  break;
-        case 2: strcpy(driving_mode_str, tr("SAFE").toStdString().c_str()); mode_color = COLOR_ORANGE_ALPHA(210);  text_color = COLOR_WHITE;  break;
-        case 3: strcpy(driving_mode_str, tr("NORM").toStdString().c_str()); mode_color = COLOR_GREY_ALPHA(210);  text_color = COLOR_WHITE;  break;
-        case 4: strcpy(driving_mode_str, tr("FAST").toStdString().c_str()); mode_color = COLOR_RED_ALPHA(210);  break;
-        default: strcpy(driving_mode_str, tr("ERRM").toStdString().c_str()); break;
+        else if (abs(cruiseTarget - v_cruise) > 0.5) {
+            sprintf(apply_str, "eco %d", (int)((s->scene.is_metric)?cruiseTarget: cruiseTarget * KM_TO_MILE + 0.5));
         }
-        int dx = bx - 50;
-        int dy = by + 175;
-        ui_fill_rect(s->vg, { dx - 55, dy - 38, 110, 48 }, mode_color, 15, 2);
-        ui_draw_text(s, dx, dy - 2, driving_mode_str, 32, text_color, BOLD);
-        if (strcmp(driving_mode_str, driving_mode_str_last)) ui_draw_text_a(s, dx, dy, driving_mode_str, 30, COLOR_WHITE, BOLD);
-        strcpy(driving_mode_str_last, driving_mode_str);
+        if (apply_str[0]) ui_draw_text(s, cruise_x, cruise_y - 103, apply_str, 55, apply_color, BOLD, 3.0f, 5.0f);
 
-        auto gps = (s->ublox_avaliable) ? sm["gpsLocationExternal"].getGpsLocationExternal() : sm["gpsLocation"].getGpsLocation();
-        if (gps.getHasFix()) {
-          ui_draw_text(s, dx, dy - 45, "GPS", 30, COLOR_GREEN, BOLD);
-        }
-
-        char gap_str[32];
+        // 차간거리 막대
         int gap = params.getInt("LongitudinalPersonality") + 1;
-        dx = bx + 220;
-        dy = by + 77;
-        sprintf(gap_str, "%d", gap);
-        ui_draw_text(s, dx, dy, gap_str, 40, COLOR_WHITE, BOLD);
-        if (gap_last != gap) ui_draw_text_a(s, dx, dy, gap_str, 40, COLOR_WHITE, BOLD);
-        gap_last = gap;
-
-        dx = bx + 300 - 30;
-        dy = by + 175 + 10;// -38;
-        //float ddx = 70 / 4.;
-        float ddy = 80 / 4.;
 #ifdef __UI_TEST
         gap = 3;
 #endif
+        NVGcolor black_color = COLOR_BLACK;
         for (int i = 0; i < gap; i++) {
-            //ui_fill_rect(s->vg, { (int)(dx + i * ddx), (int)dy, (int)ddx - 2, 48 }, COLOR_GREEN_ALPHA(180), 4, 3);
-            ui_fill_rect(s->vg, { (int)(dx), (int)(dy - ddy*(i+1) + 2), (int)70, (int)ddy-2}, COLOR_GREEN_ALPHA(210), 4, 3, &white_color);
+            ui_fill_rect(s->vg, { 580, s->fb_h - 116 - 50 * (i + 1) + 6, 54, 44 }, COLOR_ORANGE, 8, 3, &black_color);
         }
+        if (gap_last != gap) {
+            char gap_str[32];
+            sprintf(gap_str, "%d", gap);
+            ui_draw_text_a(s, 607, s->fb_h - 116, gap_str, 60, COLOR_WHITE, BOLD);
+        }
+        gap_last = gap;
 
+        // 기어 + 주행모드 + EV
         char gear_str[32] = "R";
-        dx = bx + 305;
-        dy = by + 60;
-        //const SubMaster& sm = *(s->sm);
-        auto carState = sm["carState"].getCarState();
         if (carState.getGearShifter() == cereal::CarState::GearShifter::UNKNOWN) strcpy(gear_str, "U");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::PARK) strcpy(gear_str, "P");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::DRIVE) {
-            if (carState.getGearStep() > 0)
-      				sprintf(gear_str, "%d", carState.getGearStep());
-		      	else
-				      strcpy(gear_str, "D");
+            if (carState.getGearStep() > 0) sprintf(gear_str, "%d", carState.getGearStep());
+            else strcpy(gear_str, "D");
         }
-        else if(carState.getGearShifter() == cereal::CarState::GearShifter::NEUTRAL) strcpy(gear_str, "N");
+        else if (carState.getGearShifter() == cereal::CarState::GearShifter::NEUTRAL) strcpy(gear_str, "N");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::REVERSE) strcpy(gear_str, "R");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::SPORT) strcpy(gear_str, "S");
-        else if(carState.getGearShifter() == cereal::CarState::GearShifter::LOW) strcpy(gear_str, "L");
+        else if (carState.getGearShifter() == cereal::CarState::GearShifter::LOW) strcpy(gear_str, "L");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::BRAKE) strcpy(gear_str, "B");
         else if (carState.getGearShifter() == cereal::CarState::GearShifter::ECO) strcpy(gear_str, "E");
-		else strcpy(gear_str, "M");
+        else strcpy(gear_str, "M");
 
-        ui_fill_rect(s->vg, { dx - 35, dy - 70, 70, 80 }, COLOR_GREEN_ALPHA(210), 15, 3, &white_color);
-        ui_draw_text(s, dx, dy, gear_str, 70, COLOR_WHITE, BOLD);
+        char driving_mode_str[32] = "";
+        NVGcolor mode_color = COLOR_WHITE;
+        switch (myDrivingMode) {
+        case 1: strcpy(driving_mode_str, tr("ECO").toStdString().c_str()); mode_color = COLOR_GREEN; break;
+        case 2: strcpy(driving_mode_str, tr("SAFE").toStdString().c_str()); mode_color = COLOR_ORANGE; break;
+        case 3: strcpy(driving_mode_str, tr("NORM").toStdString().c_str()); break;
+        case 4: strcpy(driving_mode_str, tr("FAST").toStdString().c_str()); mode_color = COLOR_RED; break;
+        default: strcpy(driving_mode_str, tr("ERRM").toStdString().c_str()); break;
+        }
 
+        const int gear_y = s->fb_h - 35;
+        nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
+        ui_draw_text(s, 70, gear_y, gear_str, 62, COLOR_WHITE, BOLD, 3.0f, 5.0f);
+        ui_draw_text(s, 150, gear_y, driving_mode_str, 62, mode_color, BOLD, 3.0f, 5.0f);
+        if (evModeActive && evModeValid) {
+            ui_draw_text(s, 330, gear_y, "EV", 62, COLOR_GREEN, BOLD, 3.0f, 5.0f);
+        }
+        nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         if (strcmp(gear_str, gear_str_last)) {
-            ui_draw_text_a(s, dx, dy, gear_str, 70, COLOR_WHITE, BOLD);
-			strcpy(gear_str_last, gear_str);
+            ui_draw_text_a(s, 100, gear_y, gear_str, 70, COLOR_WHITE, BOLD);
+            strcpy(gear_str_last, gear_str);
+        }
+        if (strcmp(driving_mode_str, driving_mode_str_last)) {
+            ui_draw_text_a(s, 200, gear_y, driving_mode_str, 62, COLOR_WHITE, BOLD);
+            strcpy(driving_mode_str_last, driving_mode_str);
         }
 
-        dx = bx + 200;
-        dy = by + 175;
-#ifdef __UI_TEST
-        active_carrot = 2;
-#endif
-        if (active_carrot >= 2) {
-            ui_fill_rect(s->vg, { dx - 55, dy - 38, 110, 48 }, COLOR_GREEN, 15, 2);
-            ui_draw_text(s, dx, dy, "FSD", 40, COLOR_WHITE, BOLD);
-        }
-        else if (active_carrot >= 1) {
-            ui_fill_rect(s->vg, { dx - 55, dy - 38, 110, 48 }, COLOR_BLUE_ALPHA(210), 15, 2);
-            ui_draw_text(s, dx, dy, "APM", 40, COLOR_WHITE, BOLD);
-        }
-        if (nav_path_vertex_count > 1) {
-            ui_draw_text(s, dx, dy - 45, "ROUTE", 30, COLOR_WHITE, BOLD);
-		}
-#ifdef __UI_TEST
-        active_carrot = 2;
-        nRoadLimitSpeed = 30;
-        xSpdLimit = 50;
-        xSignType = 1;
-#endif
+        // 위 가운데: 연결 표시 (GPS / ROUTE / FSD·APM)
+        const int cx = s->fb_w / 2;
+        auto gps = (s->ublox_avaliable) ? sm["gpsLocationExternal"].getGpsLocationExternal() : sm["gpsLocation"].getGpsLocation();
+        if (gps.getHasFix()) ui_draw_text(s, cx - 180, 175, "GPS", 42, COLOR_WHITE, BOLD);
+        if (nav_path_vertex_count > 1) ui_draw_text(s, cx, 175, "ROUTE", 42, COLOR_WHITE, BOLD);
+        if (active_carrot >= 2) ui_draw_text(s, cx + 180, 175, "FSD", 42, COLOR_GREEN, BOLD);
+        else if (active_carrot >= 1) ui_draw_text(s, cx + 180, 175, "APM", 42, nvgRGBA(80, 160, 255, 255), BOLD);
 
-        //if (active_carrot >= 2 || nGoPosDist > 0) {
-        if (true) {
-            dx = bx + 75;
-            dy = by + 175;
-            int disp_speed = 0;
-            NVGcolor limit_color = COLOR_GREEN_ALPHA(210);
-            if (xSpdLimit > 0 && xSignType != 22) {
-                disp_speed = (int)(xSpdLimit * ((s->scene.is_metric)?1:KM_TO_MILE) + 0.5);
-                //limit_color = (blink_timer <= 8) ? COLOR_RED_ALPHA(210) : COLOR_YELLOW_ALPHA(210); //문제시 원복
-                limit_color = COLOR_YELLOW_ALPHA(210);
-                ui_draw_text(s, dx, dy-45, "CAM", 30, COLOR_WHITE, BOLD);
+        // 위 가운데: 기기 상태 한 줄 (화면이 좁으면 생략)
+        if (show_device_state && s->fb_w >= 1500) {
+            const char* names[4] = { "CPU", "MEM", "DISK", "VOLT" };
+            char values[4][32];
+            sprintf(values[0], "%.0f\u00B0", cpuTemp);
+            sprintf(values[1], "%d%%", memoryUsage);
+            sprintf(values[2], "%.0f%%", 100 - freeSpace);
+            sprintf(values[3], "%.1fV", voltage);
+            NVGcolor colors[4] = { COLOR_WHITE, COLOR_WHITE, COLOR_WHITE, COLOR_WHITE };
+            if (cpuTemp > 80 && blink_timer <= 8) colors[0] = COLOR_RED;
+            if (memoryUsage > 85 && blink_timer <= 8) colors[1] = COLOR_RED;
+            nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
+            for (int i = 0; i < 4; i++) {
+                int x = cx - 460 + i * 240;
+                ui_draw_text(s, x, 105, names[i], 36, COLOR_WHITE_ALPHA(190), BOLD);
+                ui_draw_text(s, x + (i == 2 ? 95 : 85), 105, values[i], 56, colors[i], BOLD);
             }
-            else {
-                disp_speed = nRoadLimitSpeed;
-		            disp_speed = (int)(disp_speed * ((s->scene.is_metric)?1.0:KM_TO_MILE) + 0.5);
-                limit_color = (v_ego * 3.6 > disp_speed + 2) ? COLOR_RED_ALPHA(210) : COLOR_WHITE_ALPHA(210);
-                ui_draw_text(s, dx, dy - 45, "LIMIT", 30, COLOR_WHITE, BOLD);
-            }
-
-            ui_fill_rect(s->vg, { dx - 55, dy - 38, 110, 48 }, limit_color, 15, 2);
-            ui_draw_text(s, dx, dy, QString::number(disp_speed).toStdString().c_str(), 40, COLOR_WHITE, BOLD);
+            nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         }
 
-        if (show_device_state) {
-            char str[128];
-            dx = bx - 35;
-            dy = by - 200;
-            mode_color = COLOR_GREEN_ALPHA(190);
-            ui_fill_rect(s->vg, { dx - 65, dy - 38, 130, 90 }, (cpuTemp>80 && blink_timer<=8)?COLOR_RED : mode_color, 15, 2);
-            ui_draw_text(s, dx, dy-5, "CPU", 25, COLOR_WHITE, BOLD);
-            sprintf(str, "%.0f\u00B0C", cpuTemp);
-            ui_draw_text(s, dx, dy + 40, str, 40, COLOR_WHITE, BOLD);
-
-            dx += 150;
-            ui_fill_rect(s->vg, { dx - 65, dy - 38, 130, 90 }, (memoryUsage > 85 && blink_timer <= 8) ? COLOR_RED : mode_color, 15, 2);
-            ui_draw_text(s, dx, dy-5, "MEM", 25, COLOR_WHITE, BOLD);
-            sprintf(str, "%d%%", memoryUsage);
-            ui_draw_text(s, dx, dy + 40, str, 40, COLOR_WHITE, BOLD);
-
-            dx += 150;
-            if (disp_timer < 32) {
-              ui_fill_rect(s->vg, { dx - 65, dy - 38, 130, 90 }, mode_color, 15, 2);
-              ui_draw_text(s, dx, dy - 5, "DISK", 25, COLOR_WHITE, BOLD);
-              sprintf(str, "%.0f%%", 100 - freeSpace);
-              ui_draw_text(s, dx, dy + 40, str, 40, COLOR_WHITE, BOLD);
-            }
-            else {
-              ui_fill_rect(s->vg, { dx - 65, dy - 38, 130, 90 }, mode_color, 15, 2);
-              ui_draw_text(s, dx, dy - 5, "VOLT", 25, COLOR_WHITE, BOLD);
-              sprintf(str, "%.1fV", voltage);
-              ui_draw_text(s, dx, dy + 40, str, 40, COLOR_WHITE, BOLD);
-            }
+        // 제한속도 동그라미. 평소엔 오른쪽 아래, 길안내 상자나 아래 공기압이 뜨면 왼쪽 글자 옆으로 비켜줌
+        int disp_speed = 0;
+        const char* limit_label = "LIMIT";
+        if (xSpdLimit > 0 && xSignType != 22) {
+            disp_speed = (int)(xSpdLimit * ((s->scene.is_metric)?1:KM_TO_MILE) + 0.5);
+            limit_label = "CAM";
         }
+        else {
+            disp_speed = (int)(nRoadLimitSpeed * ((s->scene.is_metric)?1.0:KM_TO_MILE) + 0.5);
+        }
+        bool over_speed = v_ego * ((s->scene.is_metric)? MS_TO_KPH : MS_TO_MPH) > disp_speed + 2;
+
+        auto carrot_nav = sm["carrotMan"].getCarrotMan();
+        bool nav_box = s->scene._current_carrot_display == 3 || (carrot_nav.getNGoPosDist() > 0 && carrot_nav.getNGoPosTime() > 0);
+        int show_tpms = params.getInt("ShowTpms");
+        bool move_left = nav_box || show_tpms == 2 || show_tpms == 3 || s->fb_w < 1200;
+        const int lx = move_left ? 760 : s->fb_w - 160;
+        const int ly = s->fb_h - 155;
+
+        NVGcolor face = (cam_detected && blink_timer > 8) ? nvgRGBA(255, 225, 90, 255) : nvgRGBA(245, 245, 240, 255);
+        nvgBeginPath(s->vg);
+        nvgCircle(s->vg, lx, ly, 115);
+        nvgFillColor(s->vg, nvgRGBA(190, 40, 32, 255));
+        nvgFill(s->vg);
+        nvgBeginPath(s->vg);
+        nvgCircle(s->vg, lx, ly, 86);
+        nvgFillColor(s->vg, face);
+        nvgFill(s->vg);
+        ui_draw_text(s, lx, ly + 36, QString::number(disp_speed).toStdString().c_str(), 100,
+                     over_speed ? COLOR_RED : COLOR_BLACK, BOLD, 0.0f, 0.0f);
+        ui_draw_text(s, lx, ly - 120, limit_label, 36, COLOR_WHITE, BOLD);
     }
     void drawDateTime(const UIState* s) {
         char str[128];
@@ -2840,11 +2787,11 @@ public:
 #ifdef __UI_TEST
         fl = fr = rl = rr = 29;
 #endif
-        int dw = 80;
-        ui_draw_text(s, bx - dw, by - 55, get_tpms_text(fl), 40, get_tpms_color(fl), BOLD);
-        ui_draw_text(s, bx + dw, by - 55, get_tpms_text(fr), 40, get_tpms_color(fr), BOLD);
-        ui_draw_text(s, bx - dw, by + 70, get_tpms_text(rl), 40, get_tpms_color(rl), BOLD);
-        ui_draw_text(s, bx + dw, by + 70, get_tpms_text(rr), 40, get_tpms_color(rr), BOLD);
+        int dw = 98;
+        ui_draw_text(s, bx - dw, by - 55, get_tpms_text(fl), 48, get_tpms_color(fl), BOLD);
+        ui_draw_text(s, bx + dw, by - 55, get_tpms_text(fr), 48, get_tpms_color(fr), BOLD);
+        ui_draw_text(s, bx - dw, by + 92, get_tpms_text(rl), 48, get_tpms_color(rl), BOLD);
+        ui_draw_text(s, bx + dw, by + 92, get_tpms_text(rr), 48, get_tpms_color(rr), BOLD);
     }
     void drawTpms3(const UIState* s) {
       nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
