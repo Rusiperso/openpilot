@@ -2845,14 +2845,7 @@ public:
 #ifdef WSL2
         return;
 #endif
-        makeDeviceInfo(s);
-        if (params.getInt("ShowDebugUI") == 0) return;
-
-        nvgTextAlign(s->vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
-        QString str = "";
-        str.sprintf("MEM:%d%% DISK:%.0f%% CPU:%.0f%%,%.0f\u00B0C", memoryUsage, freeSpace, cpuUsage, cpuTemp);
-        NVGcolor top_right_color = (cpuTemp > 85.0 || memoryUsage > 85.0) ? COLOR_ORANGE : COLOR_WHITE;
-		ui_draw_text(s, s->fb_w - 10, 2, str.toStdString().c_str(), 30, top_right_color, BOLD, 3.0f, 1.0f);
+        makeDeviceInfo(s);  // 값은 가운데 상단 표시에서 사용
     }
 
 };
