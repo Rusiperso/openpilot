@@ -2526,12 +2526,13 @@ public:
             green_light = true;
             icon_green *= 1.5;
         }
-        // 신호등 알: 속도 숫자에 가리지 않게 숫자 바로 위에 표시
-        // 그림(256칸) 안에서 알의 중심은 빨강 (98,33), 초록 (158,33), 반지름 26
+        // 신호등 알: 속도 숫자 아래 줄, 주행모드 글자와 EV 글자 사이에 표시
+        // 그림(256칸) 안에서 알의 중심은 빨강 (98,33), 초록 (158,33)
         auto draw_light = [&](const char* name, int size, int lamp_cx) {
             const float k = size / 256.0f;
-            const int center_y = speed_y - 196 - 15 - (int)(26 * k);
-            ui_draw_image(s, { speed_x - (int)(lamp_cx * k), center_y - (int)(33 * k), size, size }, name, 1.0f);
+            const int center_x = 312;
+            const int center_y = s->fb_h - 62;
+            ui_draw_image(s, { center_x - (int)(lamp_cx * k), center_y - (int)(33 * k), size, size }, name, 1.0f);
         };
         if (red_light) draw_light("ic_traffic_red", icon_red, 98);
         else if (green_light) draw_light("ic_traffic_green", icon_green, 158);
@@ -2620,7 +2621,7 @@ public:
         ui_draw_text(s, 70, gear_y, gear_str, 62, COLOR_WHITE, BOLD, 3.0f, 5.0f);
         ui_draw_text(s, 150, gear_y, driving_mode_str, 62, mode_color, BOLD, 3.0f, 5.0f);
         if (evModeActive && evModeValid) {
-            ui_draw_text(s, 330, gear_y, "EV", 62, COLOR_GREEN, BOLD, 3.0f, 5.0f);
+            ui_draw_text(s, 360, gear_y, "EV", 62, COLOR_GREEN, BOLD, 3.0f, 5.0f);
         }
         nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         if (strcmp(gear_str, gear_str_last)) {
