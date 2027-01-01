@@ -2526,9 +2526,15 @@ public:
             green_light = true;
             icon_green *= 1.5;
         }
-        const int light_y = speed_y - 80;
-        if (red_light) ui_draw_image(s, { speed_x - icon_red / 2, light_y - icon_red / 2, icon_red, icon_red }, "ic_traffic_red", 1.0f);
-        else if (green_light) ui_draw_image(s, { speed_x - icon_green / 2, light_y - icon_green / 2, icon_green, icon_green }, "ic_traffic_green", 1.0f);
+        // 신호등 알: 속도 숫자에 가리지 않게 숫자 바로 위에 표시
+        // 그림(256칸) 안에서 알의 중심은 빨강 (98,33), 초록 (158,33), 반지름 26
+        auto draw_light = [&](const char* name, int size, int lamp_cx) {
+            const float k = size / 256.0f;
+            const int center_y = speed_y - 196 - 15 - (int)(26 * k);
+            ui_draw_image(s, { speed_x - (int)(lamp_cx * k), center_y - (int)(33 * k), size, size }, name, 1.0f);
+        };
+        if (red_light) draw_light("ic_traffic_red", icon_red, 98);
+        else if (green_light) draw_light("ic_traffic_green", icon_green, 158);
 
         // 현재 속도
         char speed[32];
@@ -2537,7 +2543,7 @@ public:
 
         // 설정 속도
         char cruise_speed[32];
-        const int cruise_x = 465;
+        const int cruise_x = 550;  // 세 자리 속도와 겹치지 않는 자리
         const int cruise_y = s->fb_h - 122;
         if (longActive) sprintf(cruise_speed, "%d", (int)((s->scene.is_metric)?v_cruise: v_cruise * KM_TO_MILE + 0.5));
         else sprintf(cruise_speed, "--");
@@ -2558,7 +2564,14 @@ public:
         else if (abs(cruiseTarget - v_cruise) > 0.5) {
             sprintf(apply_str, "eco %d", (int)((s->scene.is_metric)?cruiseTarget: cruiseTarget * KM_TO_MILE + 0.5));
         }
-        if (apply_str[0]) ui_draw_text(s, cruise_x, cruise_y - 103, apply_str, 55, apply_color, BOLD, 3.0f, 5.0f);
+        if (apply_str[0]) {
+            // 글자가 길면 작게 줄여 속도 숫자·차간 막대를 침범하지 않게 함
+            nvgFontFace(s->vg, BOLD);
+            nvgFontSize(s->vg, 55);
+            float apply_w = nvgTextBounds(s->vg, 0, 0, apply_str, NULL, NULL);
+            float apply_size = (apply_w > 230) ? 55 * 230 / apply_w : 55;
+            ui_draw_text(s, cruise_x, cruise_y - 103, apply_str, apply_size, apply_color, BOLD, 3.0f, 5.0f);
+        }
 
         // 차간거리 막대
         int gap = params.getInt("LongitudinalPersonality") + 1;
@@ -2567,12 +2580,12 @@ public:
 #endif
         NVGcolor black_color = COLOR_BLACK;
         for (int i = 0; i < gap; i++) {
-            ui_fill_rect(s->vg, { 580, s->fb_h - 116 - 50 * (i + 1) + 6, 54, 44 }, COLOR_ORANGE, 8, 3, &black_color);
+            ui_fill_rect(s->vg, { 675, s->fb_h - 116 - 50 * (i + 1) + 6, 54, 44 }, COLOR_ORANGE, 8, 3, &black_color);
         }
         if (gap_last != gap) {
             char gap_str[32];
             sprintf(gap_str, "%d", gap);
-            ui_draw_text_a(s, 607, s->fb_h - 116, gap_str, 60, COLOR_WHITE, BOLD);
+            ui_draw_text_a(s, 702, s->fb_h - 116, gap_str, 60, COLOR_WHITE, BOLD);
         }
         gap_last = gap;
 
@@ -2663,7 +2676,7 @@ public:
         bool nav_box = s->scene._current_carrot_display == 3 || (carrot_nav.getNGoPosDist() > 0 && carrot_nav.getNGoPosTime() > 0);
         int show_tpms = params.getInt("ShowTpms");
         bool move_left = nav_box || show_tpms == 2 || show_tpms == 3 || s->fb_w < 1200;
-        const int lx = move_left ? 760 : s->fb_w - 160;
+        const int lx = move_left ? 860 : s->fb_w - 160;
         const int ly = s->fb_h - 155;
 
         NVGcolor face = (cam_detected && blink_timer > 8) ? nvgRGBA(255, 225, 90, 255) : nvgRGBA(245, 245, 240, 255);
